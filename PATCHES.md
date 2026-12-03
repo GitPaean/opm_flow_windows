@@ -3,21 +3,21 @@
 Patches applied to the source trees to build OPM-flow natively on Windows with
 MSVC. Kept here so they can be upstreamed as PRs.
 
-## The series as it stands (2026-10-24, on OPM master of that day)
+## The series as it stands (2026-12-03, on OPM master of that day)
 
 The sections below are the working record, in the order things were found.
 What is on the branches is the folded result: one commit per topic, each
 message saying what it changes and why, with no fix-up commits. The trees
 are exactly what the record below describes. The commits the harness builds
 are pinned in [opm-sources.json](opm-sources.json). The table is the `windows`
-branch as of 2026-11-24.
+branch as of 2026-12-03.
 
 | repository (`windows` branch of GitPaean/...) | commits |
 |---|---|
 | opm-common | Portability and cross-platform fixes exposed by a Windows build · Pin LF line endings for Eclipse test data · Windows/MSVC enablement · Link MPI directly when the DUNE modules do not propagate it · Share the FCMacros.h fallback through opm-common |
-| opm-grid | Enable Fortran only when a compiler exists, and fall back for FCMacros.h · Make cpgrid compile with MSVC · Pin LF line endings for Eclipse test data |
-| opm-simulators | Portability fixes and bugs exposed by a Windows build · Work around MSVC front-end limitations · Provide Windows equivalents for the POSIX interfaces used · Exempt the simulator from Windows power throttling · Pin LF line endings for Eclipse test data · Harden reservoir coupling slave spawning for process-manager launch contexts |
-| opm-upscaling | Build on MSVC: Fortran only when a compiler exists, fall back for FCMacros.h · Disambiguate FieldMatrix operator*= for MSVC · Pin LF line endings for the Eclipse test data |
+| opm-grid | Enable Fortran only when a compiler exists, and fall back for FCMacros.h · Pin LF line endings for Eclipse test data |
+| opm-simulators | Portability fixes and bugs exposed by a Windows build · Provide Windows equivalents for the POSIX interfaces used · Exempt the simulator from Windows power throttling · Pin LF line endings for Eclipse test data · Harden reservoir coupling slave spawning for process-manager launch contexts · Give the early-bird type tag the disabled tracer model |
+| opm-upscaling | Build on MSVC: Fortran only when a compiler exists, fall back for FCMacros.h · Pin LF line endings for the Eclipse test data |
 
 ### VS 2026 and VS 2022 branches (since 2026-11-24)
 
@@ -356,6 +356,23 @@ Found 2026-10-13: the Windows build ran SPE10 (opm-tests `spe10/`, `START 1 JAN
   carries OPM's times as `<chrono>` time points instead of `time_t`, drops the
   `difftime()` and `fmt::gmtime()` calls and formats dates through its own
   `asTm()`; OPM/opm-simulators#7556 moves the economic-limit message onto it.
+
+## opm-simulators — the early-bird type tag and the TPFA-only tracer model
+- Since 2026-12-01 ("Element-context-free tracer model", 73081763c) `TracerModel`
+  assembles from the `TpfaLinearizer`'s `getNeighborInfo()`, `getVelocityInfo()`
+  and `getBoundaryInfo()`; type tags with the element-context `FvBaseLinearizer`
+  get `DisabledTracerModel` instead. `FlowEarlyBird` in `Main.hpp`, which only
+  parses parameters, kept `TracerModel`.
+- MSVC instantiates a class template's virtual member functions along with the
+  class. `Main::initialize_` names `FlowProblemBlackoil<FlowEarlyBird>` for its
+  static members, so the virtual `FlowProblem::endTimeStep()` pulled in
+  `TracerModel::assembleTracerEquations_()` against `FvBaseLinearizer`: C2039
+  `getNeighborInfo` / `getBoundaryInfo` in `flow_blackoil.cpp` and `Main.cpp`.
+  GCC instantiates them only where the vtable is emitted, which the early bird
+  never needs; made to instantiate `FlowProblem<FlowEarlyBird>::endTimeStep()`
+  explicitly, it gives the same error.
+- Fix ("Give the early-bird type tag the disabled tracer model"):
+  `TracerModel<TypeTag, TTag::FlowEarlyBird>` is `DisabledTracerModel<TypeTag>`.
 
 ## MPI support — MS-MPI on Windows  (RESOLVED — see "Zoltan for Windows" + "MPI RESULT" below)
 MS-MPI installed; DUNE (all 4) + opm-common build with MPI. opm-grid couples MPI
