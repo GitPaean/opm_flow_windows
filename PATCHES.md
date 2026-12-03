@@ -9,15 +9,43 @@ The sections below are the working record, in the order things were found.
 What is on the branches is the folded result: one commit per topic, each
 message saying what it changes and why, with no fix-up commits. The trees
 are exactly what the record below describes. The commits the harness builds
-are pinned in [opm-sources.json](opm-sources.json); the table is the series at
-those pins.
+are pinned in [opm-sources.json](opm-sources.json). The table is the `windows`
+branch as of 2026-11-24.
 
 | repository (`windows` branch of GitPaean/...) | commits |
 |---|---|
-| opm-common | Portability and cross-platform fixes exposed by a Windows build · Pin LF line endings for Eclipse test data · Windows/MSVC enablement · Link MPI directly when the DUNE modules do not propagate it · Share the FCMacros.h fallback through opm-common · Add the <stdexcept> that std::invalid_argument needs · Keep the hysteresis snapshot loops out of line on MSVC |
-| opm-grid | Enable Fortran only when a compiler exists, and fall back for FCMacros.h · Make cpgrid compile with MSVC · Index-based chunk access so OpenMP loops build on MSVC · Use unsigned rather than the POSIX uint typedef in tests · Pin LF line endings for Eclipse test data |
+| opm-common | Portability and cross-platform fixes exposed by a Windows build · Pin LF line endings for Eclipse test data · Windows/MSVC enablement · Link MPI directly when the DUNE modules do not propagate it · Share the FCMacros.h fallback through opm-common |
+| opm-grid | Enable Fortran only when a compiler exists, and fall back for FCMacros.h · Make cpgrid compile with MSVC · Pin LF line endings for Eclipse test data |
 | opm-simulators | Portability fixes and bugs exposed by a Windows build · Work around MSVC front-end limitations · Provide Windows equivalents for the POSIX interfaces used · Exempt the simulator from Windows power throttling · Pin LF line endings for Eclipse test data · Harden reservoir coupling slave spawning for process-manager launch contexts |
 | opm-upscaling | Build on MSVC: Fortran only when a compiler exists, fall back for FCMacros.h · Disambiguate FieldMatrix operator*= for MSVC · Pin LF line endings for the Eclipse test data |
+
+### VS 2026 and VS 2022 branches (since 2026-11-24)
+
+`windows` and `windows-minimal` carry only what Visual Studio 2026 (MSVC
+19.52, the compiler of the packages and of the nightly runners) needs.
+Every compiler workaround on them was checked by building without it on
+19.52, and the ones it compiles correctly went:
+
+- opm-common "Keep the hysteresis snapshot loops out of line on MSVC" (both
+  branches): 19.52 compiles the snapshot correctly; Norne 4x1 and serial ran
+  with the same iteration counts without it. Only 19.51 miscompiled it (see
+  the hysteresis section below).
+- opm-common "Windows/MSVC enablement": the split of the raw string
+  literals over 16380 characters in `MultisegmentWellTests.cpp` and
+  `udq.data`. 19.52 takes them whole (19.44 does not, C2026).
+- opm-simulators "Work around MSVC front-end limitations": moving
+  `SatfuncConsistencyChecks`' `ViolationSample` out to `Detail::`. The C2079
+  was the missing `<array>`, which upstream includes since 2026-11-22
+  (OPM/opm-simulators#7720); 19.44 and 19.52 both compile the nested type
+  with it.
+
+The series as it was before, which VS 2022 (19.44) also builds with its
+tests, is kept as `windows-2022` and `windows-minimal-2022`. With VS 2022,
+`windows` still builds flow, but not opm-common's tests MultisegmentWellTests
+and UDQTests. The master-2026-11-24 packages were built from the tips of the
+`-2022` branches (the harness fetches a pinned commit by its id, so that
+harness commit still builds them); master-2026-11-24.1 is the first package
+built from the new `windows`.
 
 Review vehicles: GitPaean/opm-common#7, opm-grid#2, opm-simulators#4,
 opm-upscaling#1 - each `windows` against `master` in the fork; `master`
@@ -29,7 +57,51 @@ OPM/opm-common#5467 on 2026-10-13; opm-common's "Keep the dates before 1970
 that MSVC's C runtime refuses" and opm-simulators' "Date the economic-limit
 messages without fmt::gmtime()", superseded on 2026-10-14 by
 OPM/opm-common#5342 and OPM/opm-simulators#7556, which keep OPM's times as
-`<chrono>` time points (see "dates before 1970" below).
+`<chrono>` time points (see "dates before 1970" below). The global MPI fixture
+that opm-simulators' "Portability fixes" commit gave
+`tests/test_networkpressure.cpp` went on 2026-11-08: OPM/opm-simulators#7656
+(2026-11-06) initialises MPI in that test itself. On 2026-11-21
+OPM/opm-grid#1104 took opm-grid's "Use unsigned rather than the POSIX uint
+typedef in tests", the `std::size_t{1}` in `createThreadIterators` and, in
+another form, the `getIndex` fix; OPM/opm-grid#1103 replaced the
+`DefaultGeometryPolicy` fix. "Make cpgrid compile with MSVC" and "Index-based
+chunk access" keep the rest (see the opm-grid sections below). On 2026-11-20
+OPM/opm-common#5585 took opm-common's missing includes, the whole of "Add the
+<stdexcept> that std::invalid_argument needs" among them. On 2026-11-22
+OPM/opm-simulators#7720 took opm-simulators' missing includes. On 2026-11-23
+OPM/opm-common#5589 took the `PiecewiseLinearTwoPhaseMaterialParams` forward
+declaration, the `EclipseIO` scope in `test_msim_ACTIONX`, the
+`test_EclipseIO_LGR` capture, the `isPower2` test literal and `WorkArea::org_path`
+(removed), and made `FileDeck`'s input directory, `NNModel::loadModel()` and
+`networkgraph`'s restart helpers take `std::filesystem::path`, so their
+`.string()` calls went too. opm-common's "Portability and cross-platform fixes"
+keeps the binary-mode Eclipse file I/O and the `rst_deck` fixes. Also on
+2026-11-23, OPM/opm-simulators#7725 took the `std::filesystem` check of the
+output directory, `std::this_thread::sleep_for` for `sleep()`/`usleep()`, the
+unused POSIX includes in `parametersystem.cpp` and `writeNlddFile()`'s
+`std::filesystem::path` parameter; #7726 took the `std::countr_zero` in
+`PvsPrimaryVariables::lowestPresentPhaseIdx()` with its check for no phase
+present; #7723 took the explicit exit-status check in `test_tasklets_failure`'s
+POSIX branch. opm-simulators' "Portability fixes" now keeps
+`tests/test_outputdir.cpp`, the `path::string()` conversions, the `DebugFlags`
+renaming and the OpenMP index loops. "Provide Windows equivalents" keeps the
+`_WIN32` parts: `isTty()` and the signal guards in `terminal.cpp`, the POSIX-only
+writability check in `simulatorOutputDir()` and the `_spawnl` child in
+`test_tasklets_failure`. OPM/opm-simulators#7722 adds the model tests only when
+the examples are built. On 2026-11-24 OPM/opm-common#5597 took the
+`if(MATH_LIBRARY)` guard in `FindSuiteSparse.cmake`, and #5596 took the
+`<cstdlib>` in `ParseContext_EXIT1` and made its POSIX child leave with status
+0 when `exit1()` does not exit; "Windows/MSVC enablement" keeps that test's
+`_spawnl` child. The same day OPM/opm-simulators#7736 took the three items
+"Work around MSVC front-end limitations" had for `parametersystem.hpp`,
+`ConvergenceOutputConfiguration.cpp` and `DILU.hpp`: finding the
+`Opm::Parameters::` qualifier in `getParamName()`, the `string_view::data()`
+iterators and the `<` test in `DILU::parallelUpdate()`. Also on 2026-11-24
+OPM/opm-common#5592 took the half of "Keep the hysteresis snapshot loops out of
+line on MSVC" that has the cell parameters go through the capture and restore
+helpers; the commit keeps the `__declspec(noinline)` on them. Also on 2026-11-24
+OPM/opm-grid#1106 took the whole of opm-grid's "Index-based chunk access so
+OpenMP loops build on MSVC", so the opm-grid series is down to three commits.
 
 What still relies on this harness's `compat/include` shims: opm-common's
 `examples/` and `test_util/` tools (`getopt.h`) and `EclipseGridTests.cpp`
@@ -64,16 +136,20 @@ Configured via `build-module.ps1` `CMAKE_CXX_FLAGS`:
   is implicit only on POSIX (on Windows path→wstring), so changed the parameter
   to `const std::filesystem::path&` and use `.string()` internally.
 - `opm/input/eclipse/Deck/FileDeck.cpp:181`: `input_directory` (std::string) was
-  initialised directly from a `fs::path` result; added `.string()`.
+  initialised directly from a `fs::path` result; added `.string()`. Replaced on
+  2026-11-23 by OPM/opm-common#5589: `input_directory` is a
+  `std::filesystem::path` now.
 - `opm/input/eclipse/EclipseState/Grid/Fault.cpp`: added `#include <algorithm>`
   for `std::ranges::equal` (MSVC stdlib needs the explicit include).
 - `opm/input/eclipse/Schedule/Well/NameOrder.cpp` and `PAvgCalculator.cpp`:
-  added `#include <iterator>` for `std::back_inserter`.
+  added `#include <iterator>` for `std::back_inserter`. These includes are
+  upstream since 2026-11-20 (OPM/opm-common#5585).
 - `opm/material/fluidmatrixinteractions/PiecewiseLinearTwoPhaseMaterialParams.hpp`:
   forward-declaration of the class was at global scope while the class lives in
   `namespace Opm`; under MSVC `/permissive-` the namespace-qualified friend
   `Opm::gpuistl::make_view` couldn't match. Moved the forward declaration into
   `namespace Opm` and dropped its duplicate default template argument.
+  Upstream since 2026-11-23 (OPM/opm-common#5589).
 - `CMakeLists.txt`: guard the unconditional `set_source_files_properties(... -Wno-shadow)`
   on Python.cpp with `if(NOT MSVC)` (MSVC rejects `/Wno-shadow` as `D8021`).
 
@@ -116,7 +192,11 @@ Upstream's EclIO readers (`ERst`, `EclFile`, `ESmry`, `ExtESmry`),
   `Geometry<3,3>` to the empty *primary* template and caches it, after which the
   partial specialization is never selected (symptom: "volume/center/ctype is not a
   member of Dune::cpgrid::Geometry<3,3>", note points at the primary). GCC defers
-  the instantiation so it is unaffected.
+  the instantiation so it is unaffected. Replaced on 2026-11-21 by
+  OPM/opm-grid#1103, which defines the constructors - the code that creates the
+  geometry containers - in `DefaultGeometryPolicy.cpp`, after Geometry.hpp, so
+  the series no longer forward-declares the specializations or moves the
+  `geomVector()` getters.
 - `FCMacros.h`: opm-common `blas_lapack.h` needs Fortran name-mangling macros
   (only `FC_GLOBAL`). Provided hand-written at `compat/include/FCMacros.h`
   (gfortran/OpenBLAS ABI: lowercase + trailing underscore). C files need it too,
@@ -129,6 +209,7 @@ Result: `opmgrid.lib` + cmake config installed.
 - opm-common `cmake/Modules/FindSuiteSparse.cmake`: `MATH_LIBRARY` (`find_library(m)`)
   is NOTFOUND on MSVC (no separate libm) and was added unconditionally to the
   UMFPACK try_compile link line, failing configure. Only append it `if(MATH_LIBRARY)`.
+  Upstream since 2026-11-24 (OPM/opm-common#5597).
 - opm-common `cmake/Modules/OpmLibMain.cmake`: only call `${project}_tests_hook`
   when `BUILD_TESTING` is ON **on Windows** (`AND (BUILD_TESTING OR NOT WIN32)`,
   so other platforms keep the historical always-call behaviour). With testing
@@ -136,6 +217,8 @@ Result: `opmgrid.lib` + cmake config installed.
   `add_dependencies(test-suite <example-target>)` on example targets that were
   never created -> configure error.
   (opm-simulators reads opm-common's CMake modules from the source tree.)
+  Since 2026-11-23 opm-simulators itself includes modelTests.cmake only when
+  `BUILD_EXAMPLES` is on (OPM/opm-simulators#7722).
 
 ## opm-simulators (master) — compile stage (flow_blackoil)
 POSIX compatibility shims added under `compat/include/` (on the include path):
@@ -151,12 +234,16 @@ Source fixes:
   -> `_aligned_malloc`/`_aligned_free` (+`<malloc.h>`) under `_MSC_VER`.
 - opm-grid `opm/grid/utility/createThreadIterators.hpp`: `std::max(.., 1ul)` ->
   `std::max(.., std::size_t{1})` (LLP64: `unsigned long` is 32-bit on Windows, so
-  the two std::max args had different types).
+  the two std::max args had different types). Upstream since 2026-11-21
+  (OPM/opm-grid#1104).
 More compat shims: `compat/include/sys/stat.h` not needed (S_ISDIR defined inline).
 Additional source fixes:
 - Missing includes: `<numeric>` in RegionPhasePVAverage.cpp, GasLiftStage2.cpp,
-  WellInterfaceFluidSystem.cpp; `<stdexcept>` in KeywordValidation.hpp.
+  WellInterfaceFluidSystem.cpp; `<stdexcept>` in KeywordValidation.hpp. All
+  upstream by 2026-11-22, the last through OPM/opm-simulators#7720.
 - `simulatorutils.cpp`: define `S_ISDIR` for MSVC (`(mode & _S_IFMT) == _S_IFDIR`).
+  Superseded by `std::filesystem::status()`, upstream since 2026-11-23
+  (OPM/opm-simulators#7725).
 - `terminal.cpp`: guard `{SIGKILL,...}` map entry with `#ifdef SIGKILL`.
 - `Banners.cpp`: replace `sysconf(_SC_PHYS_PAGES)` with `GlobalMemoryStatusEx`
   on `_WIN32` (include <windows.h> with WIN32_LEAN_AND_MEAN+NOMINMAX).
@@ -172,6 +259,8 @@ Additional source fixes:
 - `SatfuncConsistencyChecks.hpp/.cpp`: moved nested `ViolationSample` out to
   `Detail::SatfuncConsistencyViolationSample<Scalar>` (MSVC C2079: nested type
   used as std::array element of the same class template treated as incomplete).
+  Off `windows` since 2026-11-24, kept on `windows-2022`: the C2079 came from
+  the missing `<array>` (next batch), not from the nesting.
 - `GenericOutputBlackoilModule.cpp`: moved local `enum class EntryPhaseType` out
   of `doAllocBuffers` to namespace scope (MSVC treated the function-local enum as
   a distinct type per template instantiation, breaking the default member init).
@@ -181,12 +270,14 @@ Batch 3/4 (down to last files):
 - `terminal.cpp`: guard `SIGHUP`/`SIGPIPE` signal() calls with `#ifdef` (absent on Windows).
 - `Banners.cpp`: `getlogin()` -> `getenv("USERNAME")` on `_WIN32`.
 - `SatfuncConsistencyChecks.hpp`: `ViolationCollection` stays a `std::array`
-  (with an explicit `<array>` include); moving the element type out to
-  `Detail::` (previous item) is sufficient for MSVC.
+  (with an explicit `<array>` include, upstream since 2026-11-22 through
+  OPM/opm-simulators#7720). With that include MSVC compiles the nested
+  element type, so the move to `Detail::` (previous item) is not needed.
 - `vtkmultiwriter.hh`: `fullPath.filename()` -> `.filename().string()`.
 - `ConvergenceOutputConfiguration.cpp`: pass `options.data()`/`data()+size()`
   (const char*) to cregex_token_iterator — MSVC's string_view::begin() is a
-  checked-iterator class, not const char*.
+  checked-iterator class, not const char*. Upstream since 2026-11-24
+  (OPM/opm-simulators#7736).
 
 ## opm-simulators (master) — runtime fix (parameter names)
 flow_blackoil.exe built & linked but aborted at runtime: every CLI parameter
@@ -198,7 +289,8 @@ so the deck and all options were rejected as "unknown parameters".
   "struct Opm::Parameters::Xxx" (leading "struct "/"class "), so a fixed 17-char
   erase from position 0 cut "struct Opm::Para", leaving "eters::Xxx".
 - Fix: `find("Opm::Parameters::")` and erase up to past it (handles the prefix).
-  This corrects ALL parameter names on MSVC.
+  This corrects ALL parameter names on MSVC. Upstream since 2026-11-24
+  (OPM/opm-simulators#7736).
 
 ## opm-simulators — Windows power-throttling ("EcoQoS") opt-out
 Windows 11 clocks **background** processes down on modern laptops; the same
@@ -232,6 +324,13 @@ harness's VS 2022 has 19.44, which compiles the same code correctly.
   Re-ported on 2026-10-12 onto upstream's compact rollback storage (OPM/opm-common
   a9c14b9f0, "Reduce size of hysteresis rollback storage"). Keep it until a
   fixed MSVC reaches the runners.
+  Since 2026-11-24 the sharing of the helpers, with their renaming, is upstream
+  (OPM/opm-common#5592); the commit now only keeps the two helpers out of line
+  on MSVC.
+- Off `windows` and `windows-minimal` since 2026-11-24, kept on the `-2022`
+  branches: MSVC 19.52, which the nightly runners have (19.52.37029 on
+  2026-11-24), compiles the snapshot correctly. flow built without the `noinline` ran Norne 4x1
+  (1648/1296/2496) and serial cleanly. 19.44 never needed it.
 
 ## opm-common, opm-simulators — dates before 1970 (MSVC's `difftime`, `gmtime_s`)
 Found 2026-10-13: the Windows build ran SPE10 (opm-tests `spe10/`, `START 1 JAN
@@ -310,7 +409,10 @@ opm's FindZOLTAN finds it in install-mpi (accepts lib name "zoltan").
 - `opm/grid/cpgrid/CpGridData.cpp` getIndex(T): MSVC's std::array<int,N> iterator
   is a wrapper class (not raw const int* as in libstdc++), so the template
   overload was chosen and `i->index()` failed. Added `if constexpr
-  (is_integral pointee) return *i; else return i->index();`.
+  (is_integral pointee) return *i; else return i->index();`. Replaced on
+  2026-11-21 by OPM/opm-grid#1104: `getIndex` is overloaded on the table entry
+  (`int`, `EntityRep<1>`) and called on `*f`, so the iterator type no longer
+  matters.
 
 ## opm-simulators (MPI build) source fix
 - `opm/simulators/flow/rescoup/ReservoirCouplingSpawnSlaves.{cpp,hpp}`:
@@ -353,13 +455,16 @@ MSVC's default `/openmp` is OpenMP 2.0 and rejects OPM's unsigned/`size_t`
 parallel-for counters (C3016); OPM's `ElementChunks` idiom also uses OpenMP-5.0
 range-based-for after `#pragma omp parallel for`, which MSVC does not support at
 all. Enabled via MSVC's **`/openmp:llvm`** (OpenMP 3.1+) plus source changes:
-- opm-grid `ElementChunks.hpp`: added a random-access `operator[]`.
+- opm-grid `ElementChunks.hpp`: added a random-access `operator[]`. Upstream since
+  2026-11-24 (OPM/opm-grid#1106), with the docs, `griditer` and
+  `test_elementchunks` switched to the index-based loop.
 - opm-simulators (FIBlackoilModel, TracerModel, FacePropertiesTPSA_impl,
   Transmissibility_impl, getQuasiImpesWeights, tpsamodel) + opm-grid griditer
   example: converted the range-based `omp parallel for` loops to index-based
   (`for (size_t ci=0; ci<chunks.size(); ++ci) { auto chunk = chunks[ci]; ... }`).
+  The opm-simulators loops are proposed upstream as OPM/opm-simulators#7737.
 - opm-simulators `DILU.hpp`: MSVC C1001 ICE on `row != A_.N()` under omp; hoist
-  the bound and use `<`.
+  the bound and use `<`. Upstream since 2026-11-24 (OPM/opm-simulators#7736).
 All index-based/`operator[]` forms are equivalent on GCC (Linux-safe).
 `find_package(OpenMP)` is pre-seeded to `/openmp:llvm` + libomp in build-module.ps1.
 Runtime dep: `libomp140.x86_64.dll` (ships with MSVC). Threads via
