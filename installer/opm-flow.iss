@@ -86,7 +86,7 @@ Name: "simulator"; Description: "Simulator only"
 Name: "custom";    Description: "Custom installation"; Flags: iscustom
 
 [Components]
-Name: "sim"; Description: "OPM Flow simulator (flow.exe)"; \
+Name: "sim"; Description: "OPM Flow simulators (flow.exe, flow_comp.exe)"; \
     Types: full simulator custom; Flags: fixed
 Name: "gui"; Description: "Graphical front end (flow-gui.exe and the Qt runtime)"; \
     Types: full

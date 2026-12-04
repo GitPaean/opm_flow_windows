@@ -14,9 +14,10 @@
     -Version    package version string          (default master-2026-11-24.1:
                 the date of the OPM master snapshot the package is built
                 from, not OPM's own version, which flow --version reports)
-    -Simulators simulator exes to include       (default: flow — it contains
-                all model variants incl. black-oil; add e.g. flow_blackoil
-                only if a smaller single-model binary is wanted)
+    -Simulators simulator exes to include       (default: flow, which
+                contains every model variant but the compositional ones, and
+                flow_comp, which has those; add e.g. flow_blackoil only if a
+                smaller single-model binary is wanted)
     -Zip        also produce dist\opm-flow-<Version>-win64.zip
 
   The staged tree is what installer\opm-flow.iss (Inno Setup) and
@@ -25,7 +26,7 @@
 [CmdletBinding()]
 param(
     [string]  $Version    = 'master-2026-11-24.1',
-    [string[]]$Simulators = @('flow'),
+    [string[]]$Simulators = @('flow', 'flow_comp'),
     # Package the Intel MPI build (build-impi\) instead of the MS-MPI one.
     # The Intel MPI runtime is NOT redistributed here: flow.exe is GPLv3, and
     # shipping a proprietary MPI inside the same package raises a licensing
@@ -93,27 +94,26 @@ Get-ChildItem "$SimBin\*.dll" |
     Where-Object Name -NotLike 'boost_unit_test*' |    # test-only dependency
     Copy-Item -Destination $Bin
 
-# --- Intel MPI: launcher, not runtime ---------------------------------------
+# --- Intel MPI: launchers, not runtime --------------------------------------
 # The runtime itself is deliberately not copied in - see the -IntelMpi comment
-# above. What ships instead is a launcher that finds a pip-installed Intel MPI
-# and puts it on PATH for the command it runs, because pip installs to
-# %APPDATA%\Python\Library\bin, which Windows does not search. Without that a
-# user who has done everything right still gets "the code execution cannot
-# proceed because impi.dll was not found", which names the symptom and not the
-# cause.
+# above. What ships instead is a launcher per simulator that finds a
+# pip-installed Intel MPI and puts it on PATH for the command it runs, because
+# pip installs to %APPDATA%\Python\Library\bin, which Windows does not search.
+# Without that a user who has done everything right still gets "the code
+# execution cannot proceed because impi.dll was not found", which names the
+# symptom and not the cause.
 if ($IntelMpi) {
-    Step "Intel MPI launcher -> bin\flow-impi.cmd"
-    @'
+    $launcher = @'
 @echo off
-rem Run flow with a pip-installed Intel MPI runtime.
+rem Run {SIM} with a pip-installed Intel MPI runtime.
 rem
 rem   python -m pip install --user impi-rt      (no administrator rights needed)
 rem
 rem pip puts impi.dll in %APPDATA%\Python\Library\bin, which is not on PATH, so
 rem put it there for this command only - nothing is installed or changed.
 rem
-rem   flow-impi.cmd DECK.DATA --output-dir=out
-rem   flow-impi.cmd -n 4 DECK.DATA --output-dir=out --threads-per-process=2
+rem   {SIM}-impi.cmd DECK.DATA --output-dir=out
+rem   {SIM}-impi.cmd -n 4 DECK.DATA --output-dir=out --threads-per-process=2
 rem
 rem The -n form runs under mpiexec; without it the simulator runs serially.
 setlocal
@@ -144,18 +144,22 @@ rem back as one piece, quoting and all. %* is used rather than shift because
 rem shift does not affect it.
 for /f "tokens=1,2*" %%a in ("%*") do set "RANKS=%%b" & set "REST=%%c"
 if not defined REST (
-    echo No deck given. Usage: flow-impi.cmd -n RANKS DECK.DATA [options]
+    echo No deck given. Usage: {SIM}-impi.cmd -n RANKS DECK.DATA [options]
     exit /b 1
 )
-call "%IMPI%\bin\mpiexec.exe" -n %RANKS% "%HERE%flow.exe" %REST%
+call "%IMPI%\bin\mpiexec.exe" -n %RANKS% "%HERE%{SIM}.exe" %REST%
 goto done
 
 :serial
-call "%HERE%flow.exe" %*
+call "%HERE%{SIM}.exe" %*
 
 :done
 endlocal
-'@ | Set-Content -Encoding ascii (Join-Path $Bin 'flow-impi.cmd')
+'@
+    foreach ($s in $Simulators) {
+        Step "Intel MPI launcher -> bin\$s-impi.cmd"
+        $launcher.Replace('{SIM}', $s) | Set-Content -Encoding ascii (Join-Path $Bin "$s-impi.cmd")
+    }
 }
 
 # --- MSVC CRT + OpenMP runtime (app-local; see PACKAGING.md on licensing) ---
@@ -202,6 +206,22 @@ foreach ($d in $dl) {
 }
 
 # --- README + LICENSE ------------------------------------------------------------
+# flow_comp has a model for each component count it was configured with and
+# turns any other deck away, so say which counts this one has.
+$comp = $null
+if ($Simulators -contains 'flow_comp') {
+    $hit = Select-String -Path (Join-Path (Split-Path $SimBin) 'CMakeCache.txt') `
+               -Pattern '^OPM_COMPILE_COMPONENTS:\w+=(.+)$' -ErrorAction SilentlyContinue |
+           Select-Object -First 1
+    $comp = 'compositional simulator'
+    if ($hit) {
+        $comp += ", for decks with`n" + (' ' * 26) +
+                 (($hit.Matches[0].Groups[1].Value -split ';') -join ', ') + ' components'
+    }
+}
+$flowRun = if ($IntelMpi) { 'bin\flow-impi.cmd' }      else { 'bin\flow.exe' }
+$compRun = if ($IntelMpi) { 'bin\flow_comp-impi.cmd' } else { 'bin\flow_comp.exe' }
+
 $mpiSection = if ($IntelMpi) { @"
 Prerequisite: Intel(R) MPI - installs without administrator rights
   This build uses the Intel MPI Library. Install its runtime once, as
@@ -253,9 +273,9 @@ flow --version reports the development version master carried that day.
 
 "@ })
 Contents
-  bin\flow.exe            reservoir simulator (all model variants,
-                          including black-oil)
-  bin\flow-gui.exe     graphical front end (job queue, live log)
+  bin\flow.exe            reservoir simulator (black-oil and every model
+                          variant but the compositional ones)
+$(if ($comp) { "  bin\flow_comp.exe       $comp`n" })  bin\flow-gui.exe     graphical front end (job queue, live log)
                           Optional: flow.exe is a complete simulator on its
                           own, so bin\flow-gui.exe, bin\Qt6*.dll,
                           bin\opengl32sw.dll and the Qt plugin folders
@@ -263,7 +283,7 @@ Contents
                           iconengines, networkinformation, tls) can be
                           deleted if only the simulator is wanted. The
                           installer offers the same choice as a component.
-$(if ($IntelMpi) { "  bin\flow-impi.cmd       runs flow with a pip-installed Intel MPI`n" })  redist\                 $(if ($IntelMpi) { 'Visual C++ runtime installer (fallback only)' }
+$(if ($IntelMpi) { ($Simulators | ForEach-Object { "  bin\$_-impi.cmd".PadRight(26) + "runs $_ with a pip-installed Intel MPI`n" }) -join '' })  redist\                 $(if ($IntelMpi) { 'Visual C++ runtime installer (fallback only)' }
                             else            { 'Microsoft runtime installers (see prerequisite below)' })
 
 $mpiSection
@@ -273,7 +293,7 @@ Running
   Terminal:  $(if ($IntelMpi) { 'bin\flow-impi.cmd DECK.DATA --output-dir=RESULTS' }
                else            { 'bin\flow.exe  DECK.DATA  --output-dir=RESULTS' })
   Parallel:  mpiexec -n 4 bin\flow.exe DECK.DATA --threads-per-process=2 ...
-
+$(if ($comp) { "  Compositional decks run the same way, with $compRun in place of $flowRun.`n" })
 Windows Firewall may prompt on the first parallel run - allow access
 (private networks) so the MPI ranks can communicate locally.
 

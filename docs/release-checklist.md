@@ -112,6 +112,19 @@ cd C:\opm\opm_flow_windows
 That clones the forks and checks each module out at the commit
 `opm-sources.json` pins.
 
+The packages carry flow_comp, the compositional simulator, as well. It is a
+target of its own, with a model for each component count in
+`OPM_COMPILE_COMPONENTS`, 2 to 10 unless the tree was configured with fewer:
+
+```powershell
+. .\setup-env.ps1
+.\build-module.ps1 opm-simulators -Mpi -OpenMP -Target flow_comp -Jobs 4
+```
+
+A tree configured with fewer counts for a quicker local build keeps them in its
+CMake cache. `package-flow.ps1` writes the counts flow_comp has into
+`README.txt`, so check them there.
+
 **`-Jobs 4` on a 32 GB machine.** OPM's template-heavy translation units are
 RAM-hungry and more concurrent `cl.exe` processes than that can exhaust memory;
 6-8 suits a machine with more. Never go above 9.
@@ -122,6 +135,7 @@ builds into its own `build-impi\` / `install-impi\` trees from the sources
 
 ```powershell
 .\build-intelmpi.ps1 -SimTarget flow -Jobs 4
+.\build-module.ps1 opm-simulators -IntelMpi -OpenMP -Target flow_comp -Jobs 4
 ```
 
 Then the GUI, from the same shell:
@@ -181,6 +195,13 @@ cmd /c "dist\opm-flow-master-2026-10-12-impi\bin\flow-impi.cmd --version"
 dist\opm-flow-master-2026-10-12\bin\flow.exe `
     src\opm-simulators\python\test_data\SPE1CASE1a\SPE1CASE1.DATA `
     --output-dir=spe1_check --threads-per-process=1
+
+# flow_comp too. It reads the deck before anything else, so it has no
+# --version to try; this 9-cell, 3-component deck is one of its tests.
+dist\opm-flow-master-2026-10-12\bin\flow_comp.exe `
+    src\opm-simulators\tests\COMP_EXPLICIT_SOIL_RTEMP.DATA `
+    --output-dir=comp_check --normalize-explicit-swat=true
+Select-String -Path dist\opm-flow-master-2026-10-12\README.txt -Pattern 'components'
 
 # The stamped commits must match what was actually built - and the pins.
 Select-String -Path dist\opm-flow-master-2026-10-12\LICENSE.txt -Pattern '^\s+commit '

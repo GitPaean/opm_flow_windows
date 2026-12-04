@@ -130,7 +130,7 @@ python -m pip install --user impi-rt impi-devel   # no administrator needed
 `pip` installs the runtime under `%APPDATA%\Python\Library`, which Windows does
 not search, so anything using it has to put that directory on `PATH` first —
 `flow-gui` does so for the simulators it launches, and the packaged
-`bin\flow-impi.cmd` does it for terminal use.
+`bin\flow-impi.cmd` and `bin\flow_comp-impi.cmd` do it for terminal use.
 
 The Intel MPI runtime is **not** redistributed in the packages: OPM Flow is
 GPLv3 and Intel MPI is proprietary, so shipping them together raises a

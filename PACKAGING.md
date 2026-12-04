@@ -11,8 +11,9 @@ tiers, from simplest to Store-ready — all start from the same staging step.
 ## 0. Stage: `package-flow.ps1`
 
 ```powershell
-.\package-flow.ps1 -Zip          # -Version <v>; default simulator: flow
-                                 # (contains every model variant incl. black-oil)
+.\package-flow.ps1 -Zip          # -Version <v>; default simulators: flow
+                                 # (every model variant but the compositional
+                                 # ones) and flow_comp (the compositional ones)
 ```
 
 The version names the OPM master snapshot the package is built from, such as
