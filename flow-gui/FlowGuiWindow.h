@@ -9,6 +9,9 @@
 */
 #pragma once
 
+#include "DeckKind.h"
+
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QMainWindow>
@@ -68,13 +71,31 @@ private:
         // part of the batch the current Run press started: "Run selected"
         // marks only the selected rows, so the runner skips the rest.
         bool    inRun        = false;
+        // What the deck's RUNSPEC asks for (flow or flow_comp), and the deck
+        // file's date when that was read, so an edited deck is read again.
+        flowgui::DeckKind kind;
+        QDateTime kindStamp;
+        QString ranExe;               // the simulator the job ran (or runs) with
+    };
+
+    // What the Simulator box asks for: flow or flow_comp by deck, one of the
+    // two for every deck, or a build of the user's own.
+    enum class SimMode { Auto, Flow, FlowComp, Custom };
+    // The simulator one job runs with, and why.
+    struct SimChoice {
+        QString exe;              // the executable (the typed path for Custom)
+        QString name;             // "flow", "flow_comp", or the build's file name
+        QString why;              // the deck's kind in words, for tooltip and log
+        bool    found    = false; // the executable exists
+        bool    mismatch = false; // the deck is written for the other simulator
     };
 
     // widgets
     QTabWidget*     tabs_        = nullptr;
-    QComboBox*      simBox_      = nullptr;   // which flow to run, plus the
-                                              // builds used before; empty = auto
-    QLabel*         simAge_      = nullptr;   // when that flow was built, so a
+    QComboBox*      simBox_      = nullptr;   // which simulator runs: auto, the
+                                              // shipped flow or flow_comp, or a
+                                              // build used before
+    QLabel*         simAge_      = nullptr;   // when that build was made, so a
                                               // stale one is caught before it runs
     QTableWidget*   jobTable_    = nullptr;
     QSpinBox*       ranksSpin_   = nullptr;
@@ -98,7 +119,6 @@ private:
     DeckEditorWidget*  deckEd_   = nullptr;
 
     // run state
-    QString       exePath_;       // the flow executable shipped with this GUI
     QProcess*     proc_    = nullptr;
     QProcess*     vproc_   = nullptr;   // one-off deck validation run
     QVector<Job>  jobs_;
@@ -115,15 +135,29 @@ private:
     QHash<QString, QDialog*> reportViewers_;
 
     // helpers
-    static QString findFlowExe();
-    QString resolveSimulator() const;   // override when set, else auto-detect
+    // A shipped simulator ("flow", "flow_comp"): beside this program, or in
+    // the build tree it was built in. Empty when there is none.
+    static QString findSimulatorExe(const QString& name);
     // The simulator box: what it says now, the builds it remembers, and
     // how a build gets in (browsing to one, typing one, or a project).
-    QString     currentSimulator() const;
+    SimMode     simulatorMode() const;
+    // How settings and projects spell a mode; without one (written before
+    // the modes), a path means Custom and none means Auto.
+    static QString simModeKey(SimMode mode);
+    static SimMode simModeFromKey(const QString& key, const QString& custom);
+    QString     currentSimulator() const;   // the build's path, Custom only
     QStringList simulators() const;
-    void setSimulators(const QStringList& list, const QString& current);
+    void setSimulators(const QStringList& list, const QString& current, SimMode mode);
     void rememberSimulator(const QString& path);
     void updateSimulatorAge();      // re-read the build date beside the picker
+    void simulatorChanged();        // the box changed: date, queue, log
+    void logSimulators();           // what the box's choice runs, dated
+    SimChoice simulatorFor(const Job& j) const;
+    // Read the deck's RUNSPEC again when the file changed since (always when
+    // forced: an INCLUDE may have changed without the deck itself).
+    void detectKind(Job& j, bool force);
+    void refreshKinds();            // every queued deck whose file changed
+    void refreshSimColumn(int row);
     void loadSettings();
     void saveSettings();
     void appendLog(const QString& text);

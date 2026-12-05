@@ -24,6 +24,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QCheckBox>
+#include <QColor>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDialog>
@@ -107,12 +108,17 @@ static void exemptFromPowerThrottling(qint64 pid)
 }
 
 static const char* kAppName = "flow-gui";
-// First entry of the simulator box: the empty choice, spelled out.
-static const char* kShippedSimulator = "(the flow shipped with the GUI)";
+// The fixed entries at the top of the simulator box; the builds used before
+// follow them. An empty box means auto too.
+static const char* kSimAuto     = "(auto: flow, or flow_comp for a compositional deck)";
+static const char* kSimFlow     = "(the shipped flow, for every deck)";
+static const char* kSimFlowComp = "(the shipped flow_comp, for every deck)";
+// The one fixed entry of versions before flow_comp; read as auto.
+static const char* kSimLegacy   = "(the flow shipped with the GUI)";
 static const char* kVersion = FLOWGUI_VERSION;
 
 namespace {
-enum Col { ColDeck = 0, ColStatus, ColProgress, ColElapsed, ColEta, ColCount };
+enum Col { ColDeck = 0, ColSim, ColStatus, ColProgress, ColElapsed, ColEta, ColCount };
 
 // Where a run writes when the output is left "next to deck". The rank count is
 // part of the name because runs at different ranks otherwise share a folder and
@@ -153,37 +159,83 @@ QJsonArray jsonArrayFromSetting(const QVariant& v)
 }
 } // namespace
 
-// What the simulator box says, with the "shipped with the GUI" entry read as
-// the empty choice it stands for.
-QString FlowGuiWindow::currentSimulator() const
+namespace {
+bool isFixedSimEntry(const QString& text)
 {
-    if (!simBox_) return QString();
+    return text == QLatin1String(kSimAuto) || text == QLatin1String(kSimFlow)
+        || text == QLatin1String(kSimFlowComp) || text == QLatin1String(kSimLegacy);
+}
+} // namespace
+
+// Which of the box's choices is showing. An empty box is auto, and so is the
+// one fixed entry older versions had (it ran the shipped flow, which is what
+// auto does for every deck those versions could run).
+FlowGuiWindow::SimMode FlowGuiWindow::simulatorMode() const
+{
+    if (!simBox_) return SimMode::Auto;
     const QString text = simBox_->currentText().trimmed();
-    return text == QLatin1String(kShippedSimulator) ? QString() : text;
+    if (text.isEmpty() || text == QLatin1String(kSimAuto)
+        || text == QLatin1String(kSimLegacy))   return SimMode::Auto;
+    if (text == QLatin1String(kSimFlow))        return SimMode::Flow;
+    if (text == QLatin1String(kSimFlowComp))    return SimMode::FlowComp;
+    return SimMode::Custom;
 }
 
-// The builds used before, most recent first (the "shipped" entry is not one).
+QString FlowGuiWindow::simModeKey(SimMode mode)
+{
+    switch (mode) {
+    case SimMode::Flow:     return QStringLiteral("flow");
+    case SimMode::FlowComp: return QStringLiteral("flow_comp");
+    case SimMode::Custom:   return QStringLiteral("custom");
+    case SimMode::Auto:     break;
+    }
+    return QStringLiteral("auto");
+}
+
+FlowGuiWindow::SimMode FlowGuiWindow::simModeFromKey(const QString& key, const QString& custom)
+{
+    if (key == QLatin1String("flow"))      return SimMode::Flow;
+    if (key == QLatin1String("flow_comp")) return SimMode::FlowComp;
+    if (key == QLatin1String("auto"))      return SimMode::Auto;
+    return custom.trimmed().isEmpty() ? SimMode::Auto : SimMode::Custom;
+}
+
+// The build of one's own the box names; empty for the fixed entries.
+QString FlowGuiWindow::currentSimulator() const
+{
+    return simulatorMode() == SimMode::Custom ? simBox_->currentText().trimmed()
+                                              : QString();
+}
+
+// The builds used before, most recent first (the fixed entries are not builds).
 QStringList FlowGuiWindow::simulators() const
 {
     QStringList list;
     if (!simBox_) return list;
     for (int i = 0; i < simBox_->count(); ++i) {
         const QString p = simBox_->itemText(i).trimmed();
-        if (!p.isEmpty() && p != QLatin1String(kShippedSimulator)) list << p;
+        if (!p.isEmpty() && !isFixedSimEntry(p)) list << p;
     }
     return list;
 }
 
-void FlowGuiWindow::setSimulators(const QStringList& list, const QString& current)
+void FlowGuiWindow::setSimulators(const QStringList& list, const QString& current,
+                                  SimMode mode)
 {
     if (!simBox_) return;
     const QSignalBlocker block(simBox_);
     simBox_->clear();
-    simBox_->addItem(QLatin1String(kShippedSimulator));
+    simBox_->addItem(QLatin1String(kSimAuto));
+    simBox_->addItem(QLatin1String(kSimFlow));
+    simBox_->addItem(QLatin1String(kSimFlowComp));
     for (const QString& p : list)
-        if (!p.trimmed().isEmpty()) simBox_->addItem(QDir::toNativeSeparators(p));
-    if (current.trimmed().isEmpty()) simBox_->setCurrentIndex(0);
-    else                             simBox_->setCurrentText(QDir::toNativeSeparators(current));
+        if (!p.trimmed().isEmpty() && !isFixedSimEntry(p.trimmed()))
+            simBox_->addItem(QDir::toNativeSeparators(p));
+    if (mode == SimMode::Custom && !current.trimmed().isEmpty())
+        simBox_->setCurrentText(QDir::toNativeSeparators(current));
+    else
+        simBox_->setCurrentIndex(mode == SimMode::Flow     ? 1
+                               : mode == SimMode::FlowComp ? 2 : 0);
 }
 
 // Put a build at the top of the list, so the two or three being compared stay
@@ -191,19 +243,12 @@ void FlowGuiWindow::setSimulators(const QStringList& list, const QString& curren
 void FlowGuiWindow::rememberSimulator(const QString& path)
 {
     const QString p = QDir::toNativeSeparators(path.trimmed());
-    if (p.isEmpty() || p == QLatin1String(kShippedSimulator)) return;
+    if (p.isEmpty() || isFixedSimEntry(p)) return;
     QStringList list = simulators();
     list.removeAll(p);
     list.prepend(p);
     while (list.size() > 10) list.removeLast();
-    setSimulators(list, p);
-}
-
-QString FlowGuiWindow::resolveSimulator() const
-{
-    const QString custom = currentSimulator();
-    if (!custom.isEmpty()) return custom;
-    return findFlowExe();
+    setSimulators(list, p, SimMode::Custom);
 }
 
 namespace {
@@ -218,41 +263,94 @@ namespace {
 // a result that came out of it.
 constexpr qint64 kStaleDays = 30;
 
+const char* kRed   = "#b31f1f";   // missing
+const char* kAmber = "#a8500d";   // worth a second look
+const char* kGrey  = "#555b61";
+
+QString builtText(const QDateTime& built)
+{
+    return QStringLiteral("built %1  (%2)")
+        .arg(built.toString(QStringLiteral("yyyy-MM-dd HH:mm")), flowgui::ageText(built));
+}
+
+// A compositional build by its name: flow_comp, or flowexp_comp from the
+// experimental tree.
+bool isCompositionalExe(const QString& baseName)
+{
+    const QString n = baseName.toLower();
+    return n.startsWith(QLatin1String("flow_comp"))
+        || n.startsWith(QLatin1String("flowexp_comp"));
+}
+
 } // namespace
 
 void FlowGuiWindow::updateSimulatorAge()
 {
     if (!simAge_) return;
-    const QString exe = resolveSimulator();
-    const QFileInfo fi(exe);
-    if (exe.isEmpty() || !fi.exists()) {
+    // The builds the box's choice can start: both shipped simulators for
+    // auto, else the one.
+    QList<std::pair<QString, QString>> exes;          // name, path
+    const auto shipped = [](const char* n) {
+        const QString name = QLatin1String(n);
+        return std::pair<QString, QString>(name, findSimulatorExe(name));
+    };
+    switch (simulatorMode()) {
+    case SimMode::Auto:     exes = { shipped("flow"), shipped("flow_comp") }; break;
+    case SimMode::Flow:     exes = { shipped("flow") };                       break;
+    case SimMode::FlowComp: exes = { shipped("flow_comp") };                  break;
+    case SimMode::Custom: {
+        const QString p = currentSimulator();
+        exes = { { QFileInfo(p).completeBaseName(), p } };
+        break;
+    }
+    }
+    QStringList missing, lines;
+    QDateTime oldest;
+    for (const auto& [name, path] : std::as_const(exes)) {
+        const QFileInfo fi(path);
+        if (path.isEmpty() || !fi.exists()) { missing << name; continue; }
+        const QDateTime built = fi.lastModified();
+        if (!oldest.isValid() || built < oldest) oldest = built;
+        lines << QStringLiteral("%1: %2, %3")
+                     .arg(name, QDir::toNativeSeparators(path), builtText(built));
+    }
+    if (!oldest.isValid()) {
         simAge_->setText(QStringLiteral("not found"));
-        simAge_->setStyleSheet(QStringLiteral("color:#b31f1f;"));
-        simAge_->setToolTip(QStringLiteral(
-            "no flow executable at this path - pick one with Browse"));
+        simAge_->setStyleSheet(QStringLiteral("color:%1;").arg(QLatin1String(kRed)));
+        simAge_->setToolTip(simulatorMode() == SimMode::Custom
+            ? QStringLiteral("no simulator at this path - pick one with Browse")
+            : QStringLiteral("no %1 executable next to this program - reinstall "
+                             "the package, or pick a build with Browse")
+                  .arg(missing.join(QStringLiteral(" or "))));
         return;
     }
-    const QDateTime built = fi.lastModified();
-    const qint64 days = built.daysTo(QDateTime::currentDateTime());
-    simAge_->setText(QStringLiteral("built %1  (%2)")
-                         .arg(built.toString(QStringLiteral("yyyy-MM-dd HH:mm")),
-                              flowgui::ageText(built)));
-    simAge_->setStyleSheet(days >= kStaleDays ? QStringLiteral("color:#a8500d;")
-                                              : QStringLiteral("color:#555b61;"));
-    simAge_->setToolTip(QStringLiteral(
-        "when this flow was last written - its own file date, so it holds for "
-        "a build made anywhere.\n\nIt turns amber past %1 days, which is not a "
-        "verdict on the build, only a reminder to check it is the one you "
-        "meant before reading much into what it produces.")
-            .arg(kStaleDays));
+    const qint64 days = oldest.daysTo(QDateTime::currentDateTime());
+    QString text = builtText(oldest);
+    if (!missing.isEmpty())
+        text += QStringLiteral(", no %1").arg(missing.join(QStringLiteral(" or ")));
+    simAge_->setText(text);
+    simAge_->setStyleSheet(QStringLiteral("color:%1;").arg(QLatin1String(
+        days >= kStaleDays || !missing.isEmpty() ? kAmber : kGrey)));
+    QString tip = lines.join(QLatin1Char('\n')) + QStringLiteral("\n\n");
+    if (!missing.isEmpty())
+        tip += QStringLiteral("No %1 was found next to this program, so the decks "
+                              "that need it cannot run.\n\n")
+                   .arg(missing.join(QStringLiteral(" or ")));
+    tip += QStringLiteral(
+        "when this build was last written - its own file date, so it holds for "
+        "a build made anywhere (of two simulators, the older).\n\nIt turns amber "
+        "past %1 days, which is not a verdict on the build, only a reminder to "
+        "check it is the one you meant before reading much into what it "
+        "produces.").arg(kStaleDays);
+    simAge_->setToolTip(tip);
 }
 
-QString FlowGuiWindow::findFlowExe()
+QString FlowGuiWindow::findSimulatorExe(const QString& name)
 {
 #ifdef Q_OS_WIN
-    const QString exeName = QStringLiteral("flow.exe");
+    const QString exeName = name + QStringLiteral(".exe");
 #else
-    const QString exeName = QStringLiteral("flow");
+    const QString exeName = name;
 #endif
     const char* candidates[] = {
         ".", "build-mpi/opm-simulators/bin", "build/opm-simulators/bin"
@@ -266,6 +364,162 @@ QString FlowGuiWindow::findFlowExe()
         if (!base.cdUp()) break;
     }
     return QString();
+}
+
+// The box changed: its date, the queue's Simulator column, and the log.
+void FlowGuiWindow::simulatorChanged()
+{
+    updateSimulatorAge();
+    for (int i = 0; i < jobs_.size(); ++i) refreshSimColumn(i);
+    logSimulators();
+}
+
+// What the box's choice runs, one line per simulator and dated: the log is
+// the record of which build produced a result.
+void FlowGuiWindow::logSimulators()
+{
+    const SimMode mode = simulatorMode();
+    if (mode == SimMode::Custom) {
+        const QString p = currentSimulator();
+        appendLog(QFileInfo::exists(p)
+            ? QStringLiteral("simulator: %1  (override)   %2\n")
+                  .arg(QDir::toNativeSeparators(p), builtText(QFileInfo(p).lastModified()))
+            : QStringLiteral("WARNING: the simulator %1 does not exist\n")
+                  .arg(QDir::toNativeSeparators(p)));
+        return;
+    }
+    QStringList names;
+    if (mode != SimMode::FlowComp) names << QStringLiteral("flow");
+    if (mode != SimMode::Flow)     names << QStringLiteral("flow_comp");
+    for (const QString& n : std::as_const(names)) {
+        const QString p = findSimulatorExe(n);
+        if (!p.isEmpty()) {
+            appendLog(QStringLiteral("simulator: %1   %2\n")
+                          .arg(QDir::toNativeSeparators(p),
+                               builtText(QFileInfo(p).lastModified())));
+            continue;
+        }
+        const QString what = mode != SimMode::Auto ? QStringLiteral("simulations")
+                           : n == QLatin1String("flow") ? QStringLiteral("black-oil decks")
+                                                        : QStringLiteral("compositional decks");
+        appendLog(QStringLiteral("WARNING: no %1 executable found next to this "
+                                 "program - %2 cannot be run.\n").arg(n, what));
+    }
+}
+
+FlowGuiWindow::SimChoice FlowGuiWindow::simulatorFor(const Job& j) const
+{
+    const flowgui::DeckKind& k = j.kind;
+    const bool comp = k.compositional();
+    SimChoice c;
+    // The deck in words, for the queue's tooltip and the log.
+    if (k.kind == flowgui::DeckKind::Unknown)
+        c.why = QStringLiteral("deck not read: %1").arg(k.error);
+    else if (comp)
+        c.why = QStringLiteral("compositional deck (COMPS %1 in RUNSPEC)").arg(k.comps);
+    else if (!k.storage.isEmpty())
+        c.why = QStringLiteral("%1 deck: its COMPS describe the storage model, "
+                               "which flow runs").arg(k.storage);
+    else if (k.alsoCompositional)
+        c.why = QStringLiteral("black-oil deck as flow reads it; flow_comp reads the "
+                               "compositional setup (COMPS %1) in its SKIP100 blocks "
+                               "instead, so it can run the deck too").arg(k.compComps);
+    else
+        c.why = QStringLiteral("black-oil deck (no COMPS in RUNSPEC)");
+
+    switch (simulatorMode()) {
+    case SimMode::Auto:
+        c.name = comp ? QStringLiteral("flow_comp") : QStringLiteral("flow");
+        break;
+    case SimMode::Flow:
+        c.name = QStringLiteral("flow");
+        c.mismatch = comp;
+        break;
+    case SimMode::FlowComp:
+        c.name = QStringLiteral("flow_comp");
+        c.mismatch = k.kind != flowgui::DeckKind::Unknown && !comp && !k.alsoCompositional;
+        break;
+    case SimMode::Custom: {
+        c.exe  = currentSimulator();
+        c.name = QFileInfo(c.exe).completeBaseName();
+        const bool compExe = isCompositionalExe(c.name);
+        c.mismatch = k.kind != flowgui::DeckKind::Unknown
+                  && (comp ? !compExe : compExe && !k.alsoCompositional);
+        c.found = QFileInfo::exists(c.exe);
+        return c;
+    }
+    }
+    c.exe   = findSimulatorExe(c.name);
+    c.found = !c.exe.isEmpty();
+    return c;
+}
+
+void FlowGuiWindow::detectKind(Job& j, bool force)
+{
+    const QDateTime stamp = QFileInfo(j.deck).lastModified();
+    if (!force && j.kind.kind != flowgui::DeckKind::Unknown && stamp == j.kindStamp)
+        return;
+    j.kind = flowgui::detectDeckKind(j.deck);
+    j.kindStamp = stamp;
+}
+
+// A deck may have been edited since it was read - in the Deck Editor or
+// anywhere else - and a shipped simulator may have come or gone. Only queued
+// jobs: one that ran keeps the simulator it ran with.
+void FlowGuiWindow::refreshKinds()
+{
+    for (int i = 0; i < jobs_.size(); ++i) {
+        if (jobs_[i].state != Job::Queued) continue;
+        detectKind(jobs_[i], false);
+        refreshSimColumn(i);
+    }
+}
+
+void FlowGuiWindow::refreshSimColumn(int row)
+{
+    if (!jobTable_ || row < 0 || row >= jobs_.size()) return;
+    QTableWidgetItem* item = jobTable_->item(row, ColSim);
+    if (!item) return;
+    const Job& j = jobs_[row];
+    QString text, tip;
+    const char* color = nullptr;
+    if (j.state != Job::Queued && !j.ranExe.isEmpty()) {
+        // What the run used, whatever the box says now.
+        text = QFileInfo(j.ranExe).completeBaseName();
+        tip  = QStringLiteral("%1 with %2")
+                   .arg(j.state == Job::Running ? QStringLiteral("running")
+                                                : QStringLiteral("ran"),
+                        QDir::toNativeSeparators(j.ranExe));
+    } else {
+        const SimChoice c = simulatorFor(j);
+        text = c.name;
+        if (c.mismatch)
+            text += j.kind.compositional() ? QStringLiteral("  (compositional deck)")
+                                           : QStringLiteral("  (black-oil deck)");
+        else if (j.kind.compositional())
+            text += QStringLiteral("  (%1 comps)").arg(j.kind.comps);
+        if (!c.found) {
+            text += QStringLiteral("  - not found");
+            color = kRed;
+        } else if (c.mismatch) {
+            color = kAmber;
+        }
+        tip = c.why;
+        if (c.mismatch)
+            tip += QStringLiteral("\n\nThe Simulator box runs every deck with %1; "
+                                  "choose auto to run this one with %2.")
+                       .arg(c.name, j.kind.compositional() ? QStringLiteral("flow_comp")
+                                                           : QStringLiteral("flow"));
+        tip += QStringLiteral("\n\n") + (c.found
+            ? QDir::toNativeSeparators(c.exe)
+            : QStringLiteral("no %1 executable found next to this program").arg(c.name));
+        if (!j.kind.warning.isEmpty())
+            tip += QStringLiteral("\n\nnote: ") + j.kind.warning;
+    }
+    item->setText(text);
+    item->setToolTip(tip);
+    if (color) item->setForeground(QColor(QLatin1String(color)));
+    else       item->setData(Qt::ForegroundRole, QVariant());
 }
 
 FlowGuiWindow::FlowGuiWindow()
@@ -296,7 +550,7 @@ FlowGuiWindow::FlowGuiWindow()
     auto* runPage = new QWidget;
     auto* top = new QVBoxLayout(runPage);
 
-    // --- simulator override (for developers testing fresh flow builds) ------
+    // --- simulator: flow or flow_comp by deck, one of them, or a build -----
     {
         auto* row = new QHBoxLayout;
         row->addWidget(new QLabel(QStringLiteral("Simulator:")));
@@ -308,11 +562,16 @@ FlowGuiWindow::FlowGuiWindow()
         simBox_->setInsertPolicy(QComboBox::NoInsert);   // the history is ours
         simBox_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         simBox_->lineEdit()->setPlaceholderText(
-            QStringLiteral("auto - the flow executable shipped next to this program"));
+            QStringLiteral("auto - flow, or flow_comp for a compositional deck"));
         simBox_->setToolTip(QStringLiteral(
-            "which flow to run: pick a build you have used before, type a path, "
-            "or choose the first entry to use the flow shipped with the GUI"));
-        setSimulators(QStringList(), QString());     // the "shipped" entry
+            "which simulator runs the queue:\n\n"
+            "auto - each deck by its RUNSPEC: flow_comp for a compositional deck "
+            "(COMPS, and neither CO2STORE nor H2STORE), flow for the rest. The "
+            "queue's Simulator column shows what each deck gets.\n"
+            "the shipped flow / flow_comp - that one for every deck.\n\n"
+            "Below those, builds you have used before; Browse or type a path to "
+            "run a build of your own."));
+        setSimulators(QStringList(), QString(), SimMode::Auto);
         row->addWidget(simBox_, 1);
         auto* bsim = new QPushButton(QStringLiteral("Browse..."));
         row->addWidget(bsim);
@@ -328,32 +587,21 @@ FlowGuiWindow::FlowGuiWindow()
             const QString filter = QStringLiteral("All files (*)");
 #endif
             const QString f = QFileDialog::getOpenFileName(
-                this, QStringLiteral("Select flow executable"),
+                this, QStringLiteral("Select a simulator executable"),
                 flowgui::startDir(QStringLiteral("simulator"), currentSimulator()),
                 filter);
             if (f.isEmpty()) return;
             flowgui::rememberDir(QStringLiteral("simulator"), f);
             rememberSimulator(f);                    // to the top of the list
-            updateSimulatorAge();
-            appendLog(QStringLiteral("simulator: %1   %2\n")
-                          .arg(QDir::toNativeSeparators(resolveSimulator()),
-                               simAge_->text()));
+            simulatorChanged();
         });
         // Typing a path or picking one from the list: both report what will
         // run, and a typed one joins the list.
         connect(simBox_->lineEdit(), &QLineEdit::editingFinished, this, [this] {
             rememberSimulator(currentSimulator());
-            updateSimulatorAge();
-            appendLog(QStringLiteral("simulator: %1   %2\n")
-                          .arg(QDir::toNativeSeparators(resolveSimulator()),
-                               simAge_->text()));
+            simulatorChanged();
         });
-        connect(simBox_, &QComboBox::activated, this, [this](int) {
-            updateSimulatorAge();
-            appendLog(QStringLiteral("simulator: %1   %2\n")
-                          .arg(QDir::toNativeSeparators(resolveSimulator()),
-                               simAge_->text()));
-        });
+        connect(simBox_, &QComboBox::activated, this, [this](int) { simulatorChanged(); });
     }
 
     // --- job table -----------------------------------------------------------
@@ -362,10 +610,16 @@ FlowGuiWindow::FlowGuiWindow()
         auto* row = new QHBoxLayout(box);
         jobTable_ = new QTableWidget(0, ColCount);
         jobTable_->setHorizontalHeaderLabels(
-            { QStringLiteral("Deck"), QStringLiteral("Status"),
-              QStringLiteral("Progress"), QStringLiteral("Elapsed"),
-              QStringLiteral("ETA") });
+            { QStringLiteral("Deck"), QStringLiteral("Simulator"),
+              QStringLiteral("Status"), QStringLiteral("Progress"),
+              QStringLiteral("Elapsed"), QStringLiteral("ETA") });
+        jobTable_->horizontalHeaderItem(ColSim)->setToolTip(QStringLiteral(
+            "the simulator each deck runs with: flow_comp for a compositional "
+            "deck and flow for the rest, unless the Simulator box above picks "
+            "one for every deck. Amber: the deck is written for the other one."));
         jobTable_->horizontalHeader()->setSectionResizeMode(ColDeck, QHeaderView::Stretch);
+        jobTable_->horizontalHeader()->setSectionResizeMode(ColSim,
+                                                            QHeaderView::ResizeToContents);
         jobTable_->horizontalHeader()->setSectionResizeMode(ColProgress, QHeaderView::Fixed);
         jobTable_->setColumnWidth(ColProgress, 140);
         jobTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -567,7 +821,7 @@ FlowGuiWindow::FlowGuiWindow()
         grid->addWidget(new QLabel(QStringLiteral("Extra options:")), 2, 0);
         extraEdit_ = new QLineEdit;
         extraEdit_->setToolTip(QStringLiteral(
-            "additional flow command line options, e.g. --linear-solver=ilu0"));
+            "additional simulator command line options, e.g. --linear-solver=ilu0"));
         grid->addWidget(extraEdit_, 2, 1, 1, 4);
         tuningChk_ = new QCheckBox(QStringLiteral("TUNING"));
         tuningChk_->setToolTip(QStringLiteral(
@@ -595,7 +849,8 @@ FlowGuiWindow::FlowGuiWindow()
         stopBtn_->setToolTip(QStringLiteral("kill the running job and abort the remaining queue"));
         skipBtn->setToolTip(QStringLiteral("kill the running job and continue with the next one"));
         valBtn->setToolTip(QStringLiteral("parse-and-initialize the selected deck without running "
-                                          "the simulation (flow --enable-dry-run)"));
+                                          "the simulation (--enable-dry-run, with the "
+                                          "simulator the deck runs with)"));
         connect(runBtn_,    &QPushButton::clicked, this, [this] { onRun(false); });
         connect(runSelBtn_, &QPushButton::clicked, this, [this] { onRun(true); });
         connect(stopBtn_, &QPushButton::clicked, this, [this] { stopCurrentJob(); });
@@ -716,13 +971,16 @@ FlowGuiWindow::FlowGuiWindow()
     const QString moved = flowgui::ensureWorkingDirectory();
 
     loadSettings();
-    exePath_ = resolveSimulator();
     updateSimulatorAge();
     // The date is the file's, and a rebuild while the GUI is open changes it;
     // "2 minutes ago" also goes stale by itself.
     auto* ageTick = new QTimer(this);
     ageTick->setInterval(30000);
-    connect(ageTick, &QTimer::timeout, this, [this] { updateSimulatorAge(); });
+    // A queued deck edited in the meantime may now want the other simulator.
+    connect(ageTick, &QTimer::timeout, this, [this] {
+        updateSimulatorAge();
+        refreshKinds();
+    });
     ageTick->start();
 
     // The GUI's own age, by the same file date as the simulator's. A version
@@ -739,15 +997,7 @@ FlowGuiWindow::FlowGuiWindow()
         appendLog(QStringLiteral("NOTE: the directory this was started from is gone; "
                                  "working from %1 instead\n")
                       .arg(QDir::toNativeSeparators(moved)));
-    if (exePath_.isEmpty())
-        appendLog(QStringLiteral("WARNING: no flow executable found next to this "
-                                 "program - simulations cannot be started.\n"));
-    else
-        appendLog(QStringLiteral("simulator: %1%2   %3\n")
-                      .arg(QDir::toNativeSeparators(exePath_),
-                           currentSimulator().isEmpty()
-                               ? QString() : QStringLiteral("  (override)"),
-                           simAge_ ? simAge_->text() : QString()));
+    logSimulators();
 
     // Say so when a pip-installed Intel MPI is being picked up. It is the one
     // piece of setup this build asks of the user, and the failure mode without
@@ -783,8 +1033,9 @@ void FlowGuiWindow::openCaseEverywhere(const QString& smspecPath)
 void FlowGuiWindow::loadSettings()
 {
     QSettings s(QStringLiteral("OPM"), QLatin1String(kAppName));
-    setSimulators(s.value(QStringLiteral("simulators")).toStringList(),
-                  s.value(QStringLiteral("simulator")).toString());
+    const QString sim = s.value(QStringLiteral("simulator")).toString();
+    setSimulators(s.value(QStringLiteral("simulators")).toStringList(), sim,
+                  simModeFromKey(s.value(QStringLiteral("simulatorMode")).toString(), sim));
     ranksSpin_->setValue(s.value(QStringLiteral("ranks"), 1).toInt());
     threadsSpin_->setValue(s.value(QStringLiteral("threads"), 1).toInt());
     outdirMode_->setCurrentIndex(s.value(QStringLiteral("outmode"), 0).toInt());
@@ -822,6 +1073,7 @@ void FlowGuiWindow::loadSettings()
 void FlowGuiWindow::saveSettings()
 {
     QSettings s(QStringLiteral("OPM"), QLatin1String(kAppName));
+    s.setValue(QStringLiteral("simulatorMode"), simModeKey(simulatorMode()));
     s.setValue(QStringLiteral("simulator"),  currentSimulator());
     s.setValue(QStringLiteral("simulators"), simulators());
     s.setValue(QStringLiteral("ranks"),   ranksSpin_->value());
@@ -842,7 +1094,10 @@ void FlowGuiWindow::saveSettings()
 
 void FlowGuiWindow::changeEvent(QEvent* ev)
 {
-    if (ev->type() == QEvent::ActivationChange && isActiveWindow()) updateSimulatorAge();
+    if (ev->type() == QEvent::ActivationChange && isActiveWindow()) {
+        updateSimulatorAge();
+        refreshKinds();
+    }
     QMainWindow::changeEvent(ev);
 }
 
@@ -936,6 +1191,7 @@ void FlowGuiWindow::addDecks(const QStringList& files)
             continue;
         }
         Job j; j.deck = QDir::toNativeSeparators(f);
+        detectKind(j, true);
 #ifdef FLOWGUI_HAVE_SUMMARY
         // If this deck already has finished output next to it, register the
         // case so its results are immediately available in the Results tab.
@@ -959,12 +1215,14 @@ void FlowGuiWindow::addDecks(const QStringList& files)
         const int r = jobTable_->rowCount();
         jobTable_->insertRow(r);
         jobTable_->setItem(r, ColDeck, new QTableWidgetItem(j.deck));
+        jobTable_->setItem(r, ColSim,  new QTableWidgetItem);
         jobTable_->setItem(r, ColStatus,  new QTableWidgetItem(QStringLiteral("queued")));
         auto* bar = new QProgressBar;
         bar->setRange(0, 100); bar->setValue(0); bar->setTextVisible(true);
         jobTable_->setCellWidget(r, ColProgress, bar);
         jobTable_->setItem(r, ColElapsed, new QTableWidgetItem(QStringLiteral("-")));
         jobTable_->setItem(r, ColEta,     new QTableWidgetItem(QStringLiteral("-")));
+        refreshSimColumn(r);
     }
 
     if (firstExisting >= 0) {
@@ -1086,6 +1344,7 @@ void FlowGuiWindow::refreshRow(int i)
         j.state == Job::Running ? jobEta(j)
         : j.state == Job::Failed ? QStringLiteral("exit %1").arg(j.exitCode)
         : QStringLiteral("-"));
+    refreshSimColumn(i);
 }
 
 void FlowGuiWindow::parseProgress(const QString& chunk)
@@ -1203,23 +1462,43 @@ void FlowGuiWindow::onRun(bool selectedOnly)
         appendLog(QStringLiteral("running %1 selected job(s) of %2 in the queue\n")
                       .arg(batch).arg(jobs_.size()));
 
-    // always re-resolve: the Simulator override may have changed since the
-    // last run, and it must win over whatever executable ran previously
-    exePath_ = resolveSimulator();
+    // Each deck's simulator, decided now: the Simulator box may have changed
+    // since the decks were queued, and a deck may have been edited.
     updateSimulatorAge();
-    if (exePath_.isEmpty() || !QFileInfo::exists(exePath_)) {
-        const QString custom = currentSimulator();
+    QStringList missing, used, notes;
+    for (int r : std::as_const(rows)) {
+        Job& j = jobs_[r];
+        if (!j.inRun) continue;
+        detectKind(j, true);
+        refreshSimColumn(r);
+        const SimChoice c = simulatorFor(j);
+        const QString deckName = QFileInfo(j.deck).fileName();
+        if (!c.found) {
+            missing << QStringLiteral("%1  (needs %2)").arg(deckName, c.name);
+            continue;
+        }
+        if (!used.contains(c.exe)) used << c.exe;
+        if (c.mismatch)
+            notes << QStringLiteral("note: %1 is a %2 - the Simulator box runs it with %3\n")
+                         .arg(deckName, c.why, c.name);
+    }
+    if (!missing.isEmpty()) {
         QMessageBox::critical(this, QLatin1String(kAppName),
-            custom.isEmpty()
-                ? QStringLiteral("No flow executable was found next to this program.\n"
-                                 "Reinstall the package or place flow(.exe) beside the GUI.")
-                : QStringLiteral("The simulator given in the Simulator field does "
-                                 "not exist:\n%1").arg(custom));
+            simulatorMode() == SimMode::Custom
+                ? QStringLiteral("The simulator given in the Simulator field does "
+                                 "not exist:\n%1").arg(currentSimulator())
+                : QStringLiteral("These decks need a simulator that was not found "
+                                 "next to this program:\n\n%1\n\nReinstall the "
+                                 "package, or pick a build in the Simulator box.")
+                      .arg(missing.join(QLatin1Char('\n'))));
         return;
     }
-    // Which build this batch runs, dated at the moment it starts.
-    appendLog(QStringLiteral("simulator: %1   %2\n")
-                  .arg(QDir::toNativeSeparators(exePath_), simAge_->text()));
+    // Which builds this batch runs, dated at the moment it starts.
+    for (const QString& exe : std::as_const(used))
+        appendLog(QStringLiteral("simulator: %1   %2\n")
+                      .arg(QDir::toNativeSeparators(exe),
+                           builtText(QFileInfo(exe).lastModified())));
+    for (const QString& n : std::as_const(notes)) appendLog(n);
     const int cores = QThread::idealThreadCount();
     if (cores > 0 && ranksSpin_->value() * threadsSpin_->value() > cores)
         appendLog(QStringLiteral("note: %1 ranks x %2 threads oversubscribes the "
@@ -1264,6 +1543,19 @@ void FlowGuiWindow::startNextJob()
 
     Job& j = jobs_[current_];
     const QFileInfo deckInfo(j.deck);
+    // The deck is read again at its turn: in a long queue it can be edited
+    // between the Run press and now.
+    detectKind(j, true);
+    const SimChoice sim = simulatorFor(j);
+    if (!sim.found) {
+        appendLog(QStringLiteral("FAILED: %1 needs %2, which was not found\n")
+                      .arg(deckInfo.fileName(), sim.name));
+        j.state = Job::Failed;
+        refreshRow(current_);
+        startNextJob();
+        return;
+    }
+    const QString exe = sim.exe;
     if (outdirMode_->currentIndex() == 1 && !outdirEdit_->text().isEmpty())
         j.outdir = outdirEdit_->text();
     else
@@ -1286,14 +1578,14 @@ void FlowGuiWindow::startNextJob()
         // aborts in MPI_Init before the deck is opened. The launcher has to
         // match the MPI the simulator links.
         program = QStringLiteral("mpiexec");
-        if (flowgui::linksIntelMpi(exePath_)) {
+        if (flowgui::linksIntelMpi(exe)) {
             const QString impiexec = flowgui::intelMpiExec();
             if (impiexec.isEmpty()) {
                 appendLog(QStringLiteral(
                     "FAILED: %1 is built against Intel MPI, but the Intel MPI "
                     "launcher (mpiexec) was not found.\nInstall the runtime "
                     "once - no administrator rights needed:\n"
-                    "    python -m pip install --user impi-rt\n").arg(exePath_));
+                    "    python -m pip install --user impi-rt\n").arg(exe));
                 j.state = Job::Failed;
                 refreshRow(current_);
                 startNextJob();
@@ -1301,9 +1593,9 @@ void FlowGuiWindow::startNextJob()
             }
             program = impiexec;
         }
-        args << QStringLiteral("-n") << QString::number(ranks) << exePath_;
+        args << QStringLiteral("-n") << QString::number(ranks) << exe;
     } else {
-        program = exePath_;
+        program = exe;
     }
     args << j.deck << (QStringLiteral("--output-dir=") + j.outdir);
     // Always pass the thread count: without the option an OpenMP-enabled
@@ -1320,6 +1612,7 @@ void FlowGuiWindow::startNextJob()
                   .arg(deckInfo.fileName(), program, args.join(QLatin1Char(' ')), j.outdir));
 
     j.state = Job::Running;
+    j.ranExe = exe;
     j.progressDays = j.totalDays = 0.0;
     lineBuf_.clear();
     jobTimer_.start();
@@ -1450,15 +1743,29 @@ void FlowGuiWindow::validateSelectedDeck()
         return;
     }
     if (!flushDeckEdits()) return;   // validate what is on disk, not a stale copy
-    exePath_ = resolveSimulator();   // honor a changed Simulator override
-    if (exePath_.isEmpty() || !QFileInfo::exists(exePath_)) return;
+    // The simulator the deck runs with: flow_comp checks a compositional deck.
+    Job& vj = jobs_[row];
+    if (vj.state != Job::Running) {
+        detectKind(vj, true);
+        refreshSimColumn(row);
+    }
+    const SimChoice sim = simulatorFor(vj);
+    if (!sim.found) {
+        QMessageBox::information(this, QLatin1String(kAppName),
+            simulatorMode() == SimMode::Custom
+                ? QStringLiteral("The simulator given in the Simulator field does "
+                                 "not exist:\n%1").arg(currentSimulator())
+                : QStringLiteral("No %1 executable was found next to this program, "
+                                 "and this deck needs it.").arg(sim.name));
+        return;
+    }
 
-    const QString deck = jobs_[row].deck;
+    const QString deck = vj.deck;
     const QString out  = QDir::temp().filePath(QStringLiteral("flowgui_validate"));
     QDir().mkpath(out);
 
-    appendLog(QStringLiteral("\n==== validating %1 (parse + init only) ====\n")
-                  .arg(QFileInfo(deck).fileName()));
+    appendLog(QStringLiteral("\n==== validating %1 with %2 (parse + init only) ====\n")
+                  .arg(QFileInfo(deck).fileName(), sim.name));
     vproc_ = new QProcess(this);
     vproc_->setProcessChannelMode(QProcess::MergedChannels);
     vproc_->setProcessEnvironment(flowgui::simulatorEnvironment());
@@ -1480,7 +1787,7 @@ void FlowGuiWindow::validateSelectedDeck()
     connect(vproc_, &QProcess::started, this, [this] {
         exemptFromPowerThrottling(vproc_->processId());
     });
-    vproc_->start(exePath_, { deck,
+    vproc_->start(sim.exe, { deck,
                               QStringLiteral("--enable-dry-run=true"),
                               QStringLiteral("--output-dir=") + out,
                               QStringLiteral("--threads-per-process=1") });
@@ -1754,6 +2061,9 @@ QJsonArray FlowGuiWindow::jobsState() const
         o[QStringLiteral("state")]  = QLatin1String(kState[j.state]);
         if (j.elapsedMs > 0) o[QStringLiteral("elapsedMs")] = double(j.elapsedMs);
         if (j.state == Job::Failed) o[QStringLiteral("exitCode")] = j.exitCode;
+        // What a finished job ran with, so the Simulator column still says.
+        if (j.state != Job::Queued && j.state != Job::Running && !j.ranExe.isEmpty())
+            o[QStringLiteral("simulator")] = QDir::fromNativeSeparators(j.ranExe);
         arr.append(o);
     }
     return arr;
@@ -1773,6 +2083,7 @@ void FlowGuiWindow::restoreJobs(const QJsonArray& jobs)
         j.outdir    = QDir::toNativeSeparators(o[QStringLiteral("outdir")].toString());
         j.elapsedMs = qint64(o[QStringLiteral("elapsedMs")].toDouble(0));
         j.exitCode  = o[QStringLiteral("exitCode")].toInt(0);
+        j.ranExe    = QDir::toNativeSeparators(o[QStringLiteral("simulator")].toString());
         const QString st = o[QStringLiteral("state")].toString();
         j.state = st == QLatin1String("done")    ? Job::Done
                 : st == QLatin1String("failed")  ? Job::Failed
@@ -1789,6 +2100,7 @@ void FlowGuiWindow::restoreJobs(const QJsonArray& jobs)
         j.state     = meta[i].state;
         j.elapsedMs = meta[i].elapsedMs;
         j.exitCode  = meta[i].exitCode;
+        j.ranExe    = meta[i].ranExe;
         refreshRow(base + i);
     }
 }
@@ -1848,6 +2160,7 @@ bool FlowGuiWindow::writeProject(const QString& path)
     root[QStringLiteral("outputDir")]  = QDir::fromNativeSeparators(outdirEdit_->text());
     root[QStringLiteral("extraOptions")] = extraEdit_->text();
     root[QStringLiteral("tuning")]     = tuningChk_->isChecked();
+    root[QStringLiteral("simulatorMode")] = simModeKey(simulatorMode());
     root[QStringLiteral("simulator")]  = QDir::fromNativeSeparators(currentSimulator());
     QJsonArray sims;
     for (const QString& p : simulators()) sims.append(QDir::fromNativeSeparators(p));
@@ -1933,8 +2246,10 @@ bool FlowGuiWindow::readProject(const QString& path)
     for (const auto& v : root[QStringLiteral("simulators")].toArray())
         sims << QDir::toNativeSeparators(v.toString());
     if (sims.isEmpty()) sims = simulators();      // a version 1 file has none
-    setSimulators(sims, QDir::toNativeSeparators(
-                            root[QStringLiteral("simulator")].toString()));
+    const QString sim = QDir::toNativeSeparators(root[QStringLiteral("simulator")].toString());
+    setSimulators(sims, sim,
+                  simModeFromKey(root[QStringLiteral("simulatorMode")].toString(), sim));
+    updateSimulatorAge();
 
     // The queue first: adding a deck auto-registers a case when the deck has
     // output beside it, which the restored case list below then overrides.

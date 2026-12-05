@@ -1,6 +1,6 @@
 # Copyright (C) 2026 SINTEF Digital, Mathematics & Cybernetics; GPL-3.0-or-later (see LICENSE).
 cmake_minimum_required(VERSION 3.21)
-project(flow-gui VERSION 0.9.0 LANGUAGES CXX)
+project(flow-gui VERSION 0.10.0 LANGUAGES CXX)
 
 # C++20: the opm-common headers used by the Results tab require it (and Qt 6
 # is fine with it everywhere).
@@ -15,7 +15,7 @@ qt_standard_project_setup()
 
 set(FLOWGUI_SOURCES main.cpp FlowGuiWindow.cpp FlowGuiWindow.h
                     DeckEditor.cpp DeckEditor.h DeckRegions.cpp DeckRegions.h
-                    CasePath.h
+                    CasePath.h DeckKind.cpp DeckKind.h
                     GuiPaths.cpp GuiPaths.h
                     FlowLayout.cpp FlowLayout.h)
 

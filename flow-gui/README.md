@@ -17,7 +17,7 @@ results, animate them in 3D, and edit decks — all in one window.
   - the **deck queue**, including where each finished job wrote and how it
     ended, so *Open folder* and *View PRT* still reach its output;
   - the **run options** — MPI ranks / OMP threads, output policy and
-    directory, TUNING, extra flow arguments, simulator override;
+    directory, TUNING, extra simulator arguments, the simulator choice;
   - the **Summary Plots** tab — the cases with their checked state and which
     one is active, the category/type/item/wildcard filters, what each subplot
     shows, and how it is drawn (subplot layout, legend placement including a
@@ -261,26 +261,40 @@ results, animate them in 3D, and edit decks — all in one window.
   read the way `flow` reads it (`--input-skip-mode=100`); tick
   *compositional* to read it the way `flow_comp` does (`300`), which reads
   the deck again.
-- **Simulator** — by default the `flow`(`.exe`) shipped next to the GUI (in a
-  development checkout it falls back to the harness build tree); the resolved
-  path is shown in the log at startup. `flow` contains every model variant,
-  so end users never need to change it. For **developers** the *Simulator*
-  box overrides this: point it at a freshly built executable to test your own
-  build. It is a **list** — every build you browse to or type joins it, most
-  recent first, so comparing a release against your own build is a pick from
-  the drop-down rather than a path to retype; the first entry is the flow
-  shipped with the GUI, i.e. no override. The choice and the list are
-  remembered between sessions and stored in the project file. Beside the box
-  is **when that executable was built** — its own file date, so it holds for a
-  build made anywhere — turning amber past a month, since with several builds
-  a pick away the stale one otherwise looks exactly like the fresh one. The
-  GUI's own build date is in the first line of the log for the same reason: a
-  version number cannot tell this morning's build from one left over for
-  months.
+- **Simulator** — two ship next to the GUI: `flow`, which carries every
+  black-oil model variant, and `flow_comp`, the compositional simulator. By
+  default (*auto*) each deck runs with the one it is written for, read from
+  its RUNSPEC by OPM's own rule: a deck that sets `COMPS` is compositional and
+  runs with `flow_comp`, unless it is a `CO2STORE` or `H2STORE` case, whose
+  `COMPS` describe the storage model and which `flow` runs. `INCLUDE` files
+  are followed and `SKIP100` / `SKIP300` blocks honoured, so a deck holding
+  both setups runs with `flow`, and its tooltip says `flow_comp` can run it
+  too. The queue's **Simulator** column shows what each deck gets (with the
+  component count of a compositional one), re-read when a deck changes, and
+  for a finished job what it ran with. The *Simulator* box can instead run
+  every deck with the shipped `flow` or the shipped `flow_comp`; a deck
+  written for the other one is then marked amber in the column and noted in
+  the log when the run starts. *Validate deck* checks a deck with its own
+  simulator too. The shipped executables are found next to the GUI (in a
+  development checkout, in the harness build tree); their paths are in the
+  log at startup.
+
+  For **developers** the box also takes a build of your own: point it at a
+  freshly built executable to run every deck with it. It is a **list** —
+  every build you browse to or type joins it, most recent first, so comparing
+  a release against your own build is a pick from the drop-down rather than a
+  path to retype. The choice and the list are remembered between sessions and
+  stored in the project file. Beside the box is **when that executable was
+  built** (of two, the older) — its own file date, so it holds for a build
+  made anywhere — turning amber past a month, since with several builds a
+  pick away the stale one otherwise looks exactly like the fresh one; it also
+  says so when `flow_comp` is missing. The GUI's own build date is in the
+  first line of the log for the same reason: a version number cannot tell
+  this morning's build from one left over for months.
 - **Queue control** — *Stop queue* kills the running job and aborts the rest;
   *Skip job* kills the running job and continues with the next; *Validate
-  deck* parse-and-initializes the selected deck (`flow --enable-dry-run`)
-  without running the simulation. When every job has already run, *Run
+  deck* parse-and-initializes the selected deck (`--enable-dry-run`, with the
+  simulator the deck runs with) without running the simulation. When every job has already run, *Run
   queue* offers to **re-run** the finished/failed jobs (after a
   confirmation, since their previous output is overwritten). The queue
   itself is remembered between sessions.
@@ -352,7 +366,7 @@ results, animate them in 3D, and edit decks — all in one window.
   default): honor the deck's `TUNING` keyword for schedule-controlled
   time-stepping instead of ignoring it; remembered between sessions and
   stored in the project file, like the other run options.
-- **Extra options** passed through to flow verbatim
+- **Extra options** passed through to the simulator verbatim
   (e.g. `--linear-solver=ilu0`).
 - **Live log** — merged stdout/stderr streams into the window while running.
 - **Stop job** — kills the entire process tree (Windows: `taskkill /T`;
@@ -454,10 +468,12 @@ open build-gui/flow-gui.app
 
 ## Usage
 1. **Add deck...** one or more `*.DATA` files to the queue. On Windows the
-   simulator is the `flow.exe` shipped with the GUI (see the log's first
-   lines); on Linux/macOS nothing is bundled — set the **Simulator** field
-   to your own build (e.g. `.../build/opm-simulators/bin/flow`) once, it is
-   remembered between sessions.
+   simulators are the `flow.exe` and `flow_comp.exe` shipped with the GUI
+   (see the log's first lines), and each deck runs with the one it is written
+   for — the queue's **Simulator** column says which; on Linux/macOS nothing
+   is bundled — set the **Simulator** field to your own build
+   (e.g. `.../build/opm-simulators/bin/flow`) once, it is remembered between
+   sessions.
 2. Choose **MPI ranks** / **OMP threads** (1/1 = serial), output policy and
    any extra flow options.
 3. **Run queue** — jobs run one after another; the log streams live.
