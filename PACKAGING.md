@@ -1,11 +1,11 @@
 # Packaging OPM Flow for Windows distribution
 
-How to turn this harness' build output (`flow.exe`, `flow_blackoil.exe`,
-`flow-gui-qt.exe`) into something other people can install and run. Three
+How to turn this harness' build output (`flow.exe`, `flow_comp.exe`,
+`flow-gui.exe`) into something other people can install and run. Three
 tiers, from simplest to Store-ready — all start from the same staging step.
 
-> Build everything first (`build-all.ps1 ... -SimTarget all`, and
-> `flow-gui-qt` per its README). Package from a freshly rebuilt tree so the
+> Build everything first (`build-all.ps1 ... -SimTarget flow,flow_comp`, and
+> `flow-gui` per its README). Package from a freshly rebuilt tree so the
 > binaries match the sources you publish (GPL — see below).
 
 ## 0. Stage: `package-flow.ps1`

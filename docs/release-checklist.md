@@ -106,24 +106,18 @@ installs as an upgrade over `.0`), as master-2026-11-24.1 did.
 ```powershell
 git clone https://github.com/GitPaean/opm_flow_windows C:\opm\opm_flow_windows
 cd C:\opm\opm_flow_windows
-.\build-all.ps1 -Mpi -OpenMP -SimTarget flow -Jobs 4 -OpmOrg GitPaean -OpmBranch windows
+.\build-all.ps1 -Mpi -OpenMP -SimTarget flow,flow_comp -Jobs 4 -OpmOrg GitPaean -OpmBranch windows
 ```
 
 That clones the forks and checks each module out at the commit
 `opm-sources.json` pins.
 
-The packages carry flow_comp, the compositional simulator, as well. It is a
-target of its own, with a model for each component count in
-`OPM_COMPILE_COMPONENTS`, 2 to 10 unless the tree was configured with fewer:
-
-```powershell
-. .\setup-env.ps1
-.\build-module.ps1 opm-simulators -Mpi -OpenMP -Target flow_comp -Jobs 4
-```
-
-A tree configured with fewer counts for a quicker local build keeps them in its
-CMake cache. `package-flow.ps1` writes the counts flow_comp has into
-`README.txt`, so check them there.
+The packages carry flow_comp, the compositional simulator, as well, which
+`-SimTarget flow,flow_comp` builds beside flow. It is a target of its own, with
+a model for each component count in `OPM_COMPILE_COMPONENTS`, 2 to 10 unless
+the tree was configured with fewer. A tree configured with fewer counts for a
+quicker local build keeps them in its CMake cache. `package-flow.ps1` writes
+the counts flow_comp has into `README.txt`, so check them there.
 
 **`-Jobs 4` on a 32 GB machine.** OPM's template-heavy translation units are
 RAM-hungry and more concurrent `cl.exe` processes than that can exhaust memory;
@@ -134,8 +128,7 @@ builds into its own `build-impi\` / `install-impi\` trees from the sources
 `build-all.ps1` cloned, so it leaves the MS-MPI build alone:
 
 ```powershell
-.\build-intelmpi.ps1 -SimTarget flow -Jobs 4
-.\build-module.ps1 opm-simulators -IntelMpi -OpenMP -Target flow_comp -Jobs 4
+.\build-intelmpi.ps1 -SimTarget flow,flow_comp -Jobs 4
 ```
 
 Then the GUI, from the same shell:

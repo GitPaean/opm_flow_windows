@@ -11,7 +11,7 @@
     LICENSE.txt GPLv3 notice + source availability statement
 
   Options:
-    -Version    package version string          (default master-2026-11-24.1:
+    -Version    package version string          (default master-2026-12-04:
                 the date of the OPM master snapshot the package is built
                 from, not OPM's own version, which flow --version reports)
     -Simulators simulator exes to include       (default: flow, which
@@ -25,7 +25,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]  $Version    = 'master-2026-11-24.1',
+    [string]  $Version    = 'master-2026-12-04',
     [string[]]$Simulators = @('flow', 'flow_comp'),
     # Package the Intel MPI build (build-impi\) instead of the MS-MPI one.
     # The Intel MPI runtime is NOT redistributed here: flow.exe is GPLv3, and
@@ -38,6 +38,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# "flow,flow_comp" arrives as one string through powershell -File; split it.
+$Simulators = @($Simulators | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $Root  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SimBin = if ($IntelMpi) { Join-Path $Root 'build-impi\opm-simulators\bin' }
           else           { Join-Path $Root 'build-mpi\opm-simulators\bin' }
@@ -237,8 +239,8 @@ Prerequisite: Intel(R) MPI - installs without administrator rights
       bin\flow-impi.cmd -n 4 DECK.DATA --output-dir=out --threads-per-process=2
 
   flow-gui finds it the same way, so the GUI needs no extra setup.
-  Running bin\flow.exe directly will fail with a missing impi.dll unless you
-  put %APPDATA%\Python\Library\bin on PATH yourself.
+  Running the simulators in bin\ directly fails with a missing impi.dll
+  unless you put %APPDATA%\Python\Library\bin on PATH yourself.
 
   Why not bundled: OPM Flow is GPLv3 and the Intel MPI runtime is proprietary,
   so shipping them together is a licensing question this package does not try
@@ -248,7 +250,7 @@ Prerequisite: Intel(R) MPI - installs without administrator rights
   needed; redist\vc_redist.x64.exe is included only as a fallback.
 "@ } else { @"
 Prerequisite: Microsoft MPI
-  The simulator links msmpi.dll (needed even for serial runs). It is a Windows
+  The simulators link msmpi.dll (needed even for serial runs). It is a Windows
   system component and is NOT bundled, so if MS-MPI is not already installed:
       run  redist\msmpisetup.exe  once      (or:  winget install Microsoft.msmpi)
   The Visual C++ and OpenMP runtimes ship inside bin\, so no VC++ install is
@@ -275,8 +277,8 @@ flow --version reports the development version master carried that day.
 Contents
   bin\flow.exe            reservoir simulator (black-oil and every model
                           variant but the compositional ones)
-$(if ($comp) { "  bin\flow_comp.exe       $comp`n" })  bin\flow-gui.exe     graphical front end (job queue, live log)
-                          Optional: flow.exe is a complete simulator on its
+$(if ($comp) { "  bin\flow_comp.exe       $comp`n" })  bin\flow-gui.exe        graphical front end (job queue, live log)$(if ($comp) { "; runs`n                          each deck with flow or flow_comp, as its RUNSPEC asks" })
+                          Optional: the simulators are complete on their
                           own, so bin\flow-gui.exe, bin\Qt6*.dll,
                           bin\opengl32sw.dll and the Qt plugin folders
                           (platforms, styles, imageformats, generic,
@@ -293,7 +295,7 @@ Running
   Terminal:  $(if ($IntelMpi) { 'bin\flow-impi.cmd DECK.DATA --output-dir=RESULTS' }
                else            { 'bin\flow.exe  DECK.DATA  --output-dir=RESULTS' })
   Parallel:  mpiexec -n 4 bin\flow.exe DECK.DATA --threads-per-process=2 ...
-$(if ($comp) { "  Compositional decks run the same way, with $compRun in place of $flowRun.`n" })
+$(if ($comp) { "  Compositional decks run the same way, with $compRun in place of`n  $flowRun; flow-gui picks the right one for each deck by itself.`n" })
 Windows Firewall may prompt on the first parallel run - allow access
 (private networks) so the MPI ranks can communicate locally.
 

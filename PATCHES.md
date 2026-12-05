@@ -3,21 +3,46 @@
 Patches applied to the source trees to build OPM-flow natively on Windows with
 MSVC. Kept here so they can be upstreamed as PRs.
 
-## The series as it stands (2026-12-03, on OPM master of that day)
+## The series as it stands (2026-12-04, on OPM master of that day)
 
 The sections below are the working record, in the order things were found.
 What is on the branches is the folded result: one commit per topic, each
 message saying what it changes and why, with no fix-up commits. The trees
 are exactly what the record below describes. The commits the harness builds
 are pinned in [opm-sources.json](opm-sources.json). The table is the `windows`
-branch as of 2026-12-03.
+branch as of 2026-12-04, rebased onto the OPM master of that day. The rebase of
+2026-11-27, onto the master with OPM/opm-simulators#7756, dropped the
+DebugFlags commit; that of 2026-11-30 changed no commit. The master of
+2026-12-03 needed opm-simulators' "Give the early-bird type tag the disabled
+tracer model" and that of 2026-12-04 "Default FlashRateVector's copy
+constructor" (see the sections on each below).
 
 | repository (`windows` branch of GitPaean/...) | commits |
 |---|---|
 | opm-common | Portability and cross-platform fixes exposed by a Windows build · Pin LF line endings for Eclipse test data · Windows/MSVC enablement · Link MPI directly when the DUNE modules do not propagate it · Share the FCMacros.h fallback through opm-common |
 | opm-grid | Enable Fortran only when a compiler exists, and fall back for FCMacros.h · Pin LF line endings for Eclipse test data |
-| opm-simulators | Portability fixes and bugs exposed by a Windows build · Provide Windows equivalents for the POSIX interfaces used · Exempt the simulator from Windows power throttling · Pin LF line endings for Eclipse test data · Harden reservoir coupling slave spawning for process-manager launch contexts · Give the early-bird type tag the disabled tracer model |
+| opm-simulators | Portability fixes and bugs exposed by a Windows build · Provide Windows equivalents for the POSIX interfaces used · Exempt the simulator from Windows power throttling · Pin LF line endings for Eclipse test data · Harden reservoir coupling slave spawning for process-manager launch contexts · Give the early-bird type tag the disabled tracer model · Default FlashRateVector's copy constructor |
 | opm-upscaling | Build on MSVC: Fortran only when a compiler exists, fall back for FCMacros.h · Pin LF line endings for the Eclipse test data |
+
+`windows-minimal` as of 2026-11-30, on the OPM master of that day: opm-common
+is that master itself; opm-grid and opm-upscaling carry "Enable Fortran only
+when a compiler exists"; opm-simulators carries only "Provide Windows
+equivalents for the POSIX interfaces used" (the `_WIN32` parts only:
+`_isatty()` in `isTty()`, no `access()` check of the output directory, a PRT
+header without the `uname()`/`sysconf()` lines and the user from `USERNAME`,
+`<io.h>` in `Main.cpp`). A clean build from a prefix holding only DUNE, Zoltan
+and the vcpkg libraries builds opm-common with its test_util programs,
+opm-grid, flow and the 25 opm-upscaling tools, and runs SPE1 and Norne 4x1
+(1648/1296/2496) - clean on the master of 2026-11-26, rebuilt on those of
+2026-11-27 and 2026-11-30. The `windows` of 2026-11-30 passed the same runs
+plus opm-common's EclIO, ERst, constants, msim_ACTIONX, hysteresis, opmflash,
+ParseContextTests, ParseContext_EXIT1, MultisegmentWellTests and UDQTests and
+opm-simulators' outputdir and tasklets_failure. On the master of 2026-12-04
+`windows-minimal` needs the early-bird commit too, or flow does not build;
+flow_comp needs the FlashRateVector one. The `windows` of 2026-12-04 builds
+flow and flow_comp against MS-MPI and Intel MPI and runs SPE1 (32/22/18),
+Norne 4x1 (1648/1296/2492: four linear iterations fewer than on the master of
+2026-11-30) and opm-tests' 1D_COMP (serially and on 2 ranks).
 
 ### VS 2026 and VS 2022 branches (since 2026-11-24)
 
@@ -102,6 +127,26 @@ line on MSVC" that has the cell parameters go through the capture and restore
 helpers; the commit keeps the `__declspec(noinline)` on them. Also on 2026-11-24
 OPM/opm-grid#1106 took the whole of opm-grid's "Index-based chunk access so
 OpenMP loops build on MSVC", so the opm-grid series is down to three commits.
+
+On 2026-11-25 and 2026-11-26 the generic PRs cut from these commits were
+merged, and the rebase of 2026-11-27 dropped what they took.
+OPM/opm-common#5607 copies the cJSON header with `configure_file()` and passes
+`-Wno-shadow` only where `CXX_COMPAT_GCC` is set; #5608 converts rst_deck's
+paths explicitly. "Windows/MSVC enablement" keeps `opm_add_test()`'s run-only
+test rule, the Constants/iapws changes and the test fixes; "Portability and
+cross-platform fixes" keeps the binary-mode Eclipse file I/O and rst_deck's
+drive-letter and `same_mount()` fixes. OPM/opm-grid#1109 took the whole of
+"Make cpgrid compile with MSVC". OPM/opm-simulators#7746 (`path::string()`)
+and #7737 (index-based OpenMP loops) leave "Portability fixes" with
+`tests/test_outputdir.cpp` only; #7748 took the whole of "Work around MSVC
+front-end limitations"; #7745 (aligned `operator new`) and #7747
+(`Opm::isTty()`, the signal guards) leave "Provide Windows equivalents" with
+the `_WIN32` code. OPM/opm-upscaling#475 took "Disambiguate FieldMatrix
+operator*= for MSVC". The DebugFlags renaming moved out of "Portability fixes"
+into a neutrally worded commit of its own, which OPM/opm-simulators#7756 took
+on 2026-11-27, so neither branch carries it any more: Boost.WinAPI, which
+Boost.DateTime includes on Windows, defines `STRICT` as a macro, and the
+preprocessor rewrites the enumerator even inside the `enum class`.
 
 What still relies on this harness's `compat/include` shims: opm-common's
 `examples/` and `test_util/` tools (`getopt.h`) and `EclipseGridTests.cpp`
@@ -250,7 +295,9 @@ Additional source fixes:
 - `NonlinearSystemBlackOilReservoir.hpp`: renamed the `enum class DebugFlags`
   enumerators `STRICT/RELAXED/TUNINGDP` -> `Strict/Relaxed/TuningDP`
   (windows.h leaks `#define STRICT 1` -> "1 = 0"; renaming sidesteps the macro
-  without any `#undef`).
+  without any `#undef`). Boost.WinAPI's `basic_types.hpp`, which Boost.DateTime
+  includes, has the same `#define`. Upstream since 2026-11-27
+  (OPM/opm-simulators#7756).
 - path->string: `SimulatorSerializer.cpp` (loadFile_ = path.string()),
   `ParallelFileMerger.cpp` (.native() -> .string(), native() is wstring on Win).
 - `ConvergenceOutputConfiguration.cpp`: construct vector<string> from the
@@ -374,6 +421,19 @@ Found 2026-10-13: the Windows build ran SPE10 (opm-tests `spe10/`, `START 1 JAN
 - Fix ("Give the early-bird type tag the disabled tracer model"):
   `TracerModel<TypeTag, TTag::FlowEarlyBird>` is `DisabledTracerModel<TypeTag>`.
 
+## opm-simulators — FlashRateVector's copy constructor (2026-12-04)
+- `flow_comp`'s `main()` sets its parameters up with `FlowCompProblem<0, true>`,
+  which has one equation. There `FlashRateVector`'s hand-written copy
+  constructor's `ParentType(value)` takes `Dune::FieldVector<K, 1>`'s
+  constructor from any `T` that `K` can be made from - an exact match, which
+  beats the derived-to-base copy - and `DenseAd::Evaluation` claims to be
+  constructible from anything, so on the master of 2026-12-04 `flow_comp.cpp`
+  ended in C2440. As with the early bird, MSVC compiles the copy because it
+  instantiates the problem's virtual members along with the class; GCC never
+  compiles it for that type tag.
+- Fix ("Default FlashRateVector's copy constructor"): the copy constructor is
+  defaulted, as `NcpRateVector`'s and the boundary rate vectors' already are.
+
 ## MPI support — MS-MPI on Windows  (RESOLVED — see "Zoltan for Windows" + "MPI RESULT" below)
 MS-MPI installed; DUNE (all 4) + opm-common build with MPI. opm-grid couples MPI
 => Zoltan, and Zoltan is not in vcpkg — resolved by building the Zoltan package
@@ -401,6 +461,11 @@ Patches made so far:
   DUNE build-time ALL_PKG_FLAGS) and this build consumes installed modules
   rather than using dunecontrol. This makes mpi_checks() define HAVE_MPI=1 for
   every OPM module (parallel EclipseState etc.); no per-module CMake hack.
+  Not needed with the OPM master of 2026-11-26: since 2026-03 opm-grid and
+  opm-simulators link `MPI::MPI_C`/`MPI::MPI_CXX` themselves when MPI is found,
+  so upstream's mpi_checks() gives them HAVE_MPI=1 (opm-common uses none).
+  `windows-minimal` goes without the option since 2026-11-26 (Norne 4x1
+  unchanged); `windows` still carries it.
 
 Why Zoltan is required: opm-grid `GraphOfGridWrappers.{hpp,cpp}`,
 `ZoltanGraphFunctions`, etc. reference Zoltan types (ZOLTAN_ID_PTR, ZOLTAN_FATAL)

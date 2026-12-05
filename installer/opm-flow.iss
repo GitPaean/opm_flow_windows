@@ -27,7 +27,7 @@
 ; The OPM master snapshot the package is built from, as package-flow.ps1 names
 ; it (see its -Version).
 #ifndef AppVersion
-  #define AppVersion "master-2026-11-24.1"
+  #define AppVersion "master-2026-12-04"
 #endif
 #define StageDir "..\dist\opm-flow-" + AppVersion
 
@@ -74,8 +74,9 @@ SignTool=opmsign
 SignedUninstaller=yes
 #endif
 
-; The graphical front end is an addition, not the way in: flow.exe is a
-; complete simulator on its own, driven from a terminal or through mpiexec.
+; The graphical front end is an addition, not the way in: flow.exe and
+; flow_comp.exe are complete simulators on their own, driven from a terminal
+; or through mpiexec.
 ; Someone installing this on a cluster login node, or scripting it, has no use
 ; for the GUI - and it is the larger half of the download, since it brings the
 ; Qt runtime with it. So let it be deselected. (In the .zip the same choice is
@@ -123,7 +124,7 @@ Source: "{#StageDir}\bin\networkinformation\*"; DestDir: "{app}\bin\networkinfor
     Flags: recursesubdirs skipifsourcedoesntexist; Components: gui
 Source: "{#StageDir}\bin\tls\*";                DestDir: "{app}\bin\tls"; \
     Flags: recursesubdirs skipifsourcedoesntexist; Components: gui
-; Always: the documentation and the prerequisite runtimes, which flow.exe needs
+; Always: the documentation and the prerequisite runtimes, which the simulators need
 ; whether or not the GUI is installed.
 Source: "{#StageDir}\README.txt";  DestDir: "{app}"
 Source: "{#StageDir}\LICENSE.txt"; DestDir: "{app}"

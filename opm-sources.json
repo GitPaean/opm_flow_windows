@@ -1,19 +1,19 @@
 {
-  "snapshot": "2026-12-03",
+  "snapshot": "2026-12-04",
   "org": "GitPaean",
   "branch": "windows",
   "modules": {
     "opm-common": {
-      "commit": "acf962b5ede0b7072a81ce3dfe79240118d858f0",
-      "upstream": "4d6a7e945f58642f93a0cd94c0b234e5b559e5ec"
+      "commit": "a9eda2fc3dd433fc64b22cfa7be1f684b185b84c",
+      "upstream": "163adf86994515296206f5f25dc7b7b8501a8f29"
     },
     "opm-grid": {
-      "commit": "5229e74e958b0e3ebaa988c0294f1c9d3501268d",
-      "upstream": "0ebf8437ff04190f076965a09a5a50bff8d350fd"
+      "commit": "26aefd8a8cd8fdaca415fe6b29b740e47d1d7a17",
+      "upstream": "1c4c3260b0c0819d023239d0b2d463fa266c1b86"
     },
     "opm-simulators": {
-      "commit": "5e34f8f7c9ada238ad31f6eb19d9dfb99f491235",
-      "upstream": "e9f4939913a81b2fb151f0f67c29ab2179e79b4e"
+      "commit": "0798ee35af34778db370295f0ab7bddf7bcfb475",
+      "upstream": "651aeaf33b44c8478c33b9f666d94aa65ead4af6"
     },
     "opm-upscaling": {
       "commit": "511a903ee5fc903b75b49383016a08a2225ff389",

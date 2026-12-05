@@ -15,10 +15,15 @@ contain the OPM / DUNE / Trilinos sources — `build-all.ps1` clones those into
 > [VALIDATION.md](VALIDATION.md).
 
 ## Download
-Built packages are on the
-[**Releases page**](https://github.com/GitPaean/opm_flow_windows/releases):
-`flow.exe` (every model variant, MPI + OpenMP) with the flow-gui workbench,
-for Windows x64. Each release lists what it holds; in short:
+Every package built so far is on the
+[**tags page**](https://github.com/GitPaean/opm_flow_windows/tags), one tag per
+OPM master snapshot; each tag opens its release with the downloads (all of them
+are on the [Releases page](https://github.com/GitPaean/opm_flow_windows/releases)
+too). They are for Windows x64 and carry `flow.exe` (every black-oil model
+variant, MPI + OpenMP) with the flow-gui workbench; since master-2026-12-04
+also `flow_comp.exe`, the compositional simulator, and flow-gui runs each deck
+with the simulator it is written for. Each release lists what it holds; in
+short:
 - `opm-flow-<snapshot>-win64.zip` - portable: unzip and run `bin\flow-gui.exe`
   (needs Microsoft MPI; `redist\msmpisetup.exe` installs it).
 - `OPM-Flow-<snapshot>-Setup.exe` - installer; run as administrator it
@@ -81,7 +86,7 @@ dependencies, and builds in order. Result:
 ```
 
 **Which OPM this builds:** OPM master of
-<!-- opm-snapshot -->2026-12-03<!-- /opm-snapshot --> with the Windows fixes on
+<!-- opm-snapshot -->2026-12-04<!-- /opm-snapshot --> with the Windows fixes on
 top - the commits [opm-sources.json](opm-sources.json) pins, built and run
 together, not whatever the forks' `windows` branches hold on the day you clone
 (see [Pinned OPM sources](#pinned-opm-sources)). `--version` reports the
@@ -89,8 +94,8 @@ development version OPM master carried then, not a release number. The rest is
 pinned too: DUNE to 2.10.0, and vcpkg - whose ports decide the version of
 every dependency, Boost, fmt, SuiteSparse and the rest - and, for `-Mpi`,
 Trilinos (for Zoltan) to the commits `opm-sources.json` names. For the
-configuration the release packages ship - every model in one `flow`, MPI +
-OpenMP - see
+configuration the release packages ship - every black-oil model in one `flow`
+and the compositional `flow_comp`, MPI + OpenMP - see
 [Build your own copy of the release packages](#build-your-own-copy-of-the-release-packages).
 
 ## Quick start (parallel / MPI)
@@ -139,10 +144,11 @@ themselves with the one `pip` command above — the same posture the MS-MPI
 package takes by shipping Microsoft's installer rather than `msmpi.dll`.
 
 ## Build your own copy of the release packages
-The published packages carry `flow` - the one executable with every model
-variant - built for hybrid MPI + OpenMP, beside flow-gui:
+The published packages carry `flow` - the one executable with every black-oil
+model variant - and `flow_comp`, the compositional simulator, built for hybrid
+MPI + OpenMP, beside flow-gui:
 ```powershell
-.\build-all.ps1 -Mpi -OpenMP -SimTarget flow -Jobs 4
+.\build-all.ps1 -Mpi -OpenMP -SimTarget flow,flow_comp -Jobs 4
 ```
 That builds the OPM commits the harness pins (see
 [Pinned OPM sources](#pinned-opm-sources)), not whatever the `windows` branches
@@ -332,9 +338,10 @@ of the respective DUNE modules (GPL-2 with runtime exception).
 
 ## Notes
 - The default target is `flow_blackoil` (far less RAM/link time). Full `flow` —
-  the single exe with every model variant, which the release packages ship —
-  comes with `-SimTarget flow` (or `-SimTarget all` for the whole suite);
-  linking it is memory-hungry, so keep `-Jobs` modest.
+  the single exe with every black-oil model variant, which the release
+  packages ship together with `flow_comp` — comes with `-SimTarget flow`
+  (`-SimTarget flow,flow_comp` for both, `-SimTarget all` for the whole
+  suite); linking it is memory-hungry, so keep `-Jobs` modest.
 - The produced `.exe` is native Win64 (PE32+); for distribution it needs the VC++
   redistributable and, for MPI binaries, the MS-MPI runtime. See BUILD_WINDOWS.md §11.
   `package-flow.ps1` stages exactly these prerequisites next to the binaries
