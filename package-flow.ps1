@@ -294,7 +294,8 @@ Running
   GUI:       double-click bin\flow-gui.exe, add a *.DATA deck, Run.
   Terminal:  $(if ($IntelMpi) { 'bin\flow-impi.cmd DECK.DATA --output-dir=RESULTS' }
                else            { 'bin\flow.exe  DECK.DATA  --output-dir=RESULTS' })
-  Parallel:  mpiexec -n 4 bin\flow.exe DECK.DATA --threads-per-process=2 ...
+  Parallel:  $(if ($IntelMpi) { 'bin\flow-impi.cmd -n 4 DECK.DATA --threads-per-process=2 ...' }
+               else            { 'mpiexec -n 4 bin\flow.exe DECK.DATA --threads-per-process=2 ...' })
 $(if ($comp) { "  Compositional decks run the same way, with $compRun in place of`n  $flowRun; flow-gui picks the right one for each deck by itself.`n" })
 Windows Firewall may prompt on the first parallel run - allow access
 (private networks) so the MPI ranks can communicate locally.
