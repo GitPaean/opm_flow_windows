@@ -28,7 +28,7 @@
   Usage:
     .\build-all.ps1                      # serial build
     .\build-all.ps1 -Mpi                 # parallel (MPI) build
-    .\build-all.ps1 -Mpi -OpenMP -SimTarget flow   # what the release packages ship
+    .\build-all.ps1 -Mpi -OpenMP -SimTarget flow,flow_comp   # what the release packages ship
     .\build-all.ps1 -SkipClone -SkipDeps
     .\build-all.ps1 -OpmLatest           # the windows branch heads, not the pins
     .\build-all.ps1 -VcpkgRef master     # newest vcpkg ports (also -TrilinosRef)
@@ -45,9 +45,12 @@ param(
     # tools (which live in examples/, so this builds with BUILD_EXAMPLES=ON).
     # Off by default to keep the core flow build lean.
     [switch]$Upscaling,
-    # opm-simulators target to build. Default 'flow_blackoil' (one binary); use
-    # 'all' to build every flow_* variant (the full simulator suite).
-    [string]$SimTarget = 'flow_blackoil',
+    # opm-simulators target(s) to build. Default 'flow_blackoil' (one binary);
+    # 'flow' carries every black-oil-family model, 'flow_comp' is the
+    # compositional simulator, and several can be given: -SimTarget
+    # flow,flow_comp is what the release packages ship. 'all' builds every
+    # flow_* variant.
+    [string[]]$SimTarget = @('flow_blackoil'),
     # Parallel compile jobs forwarded to each module build. Default 4 (OPM's
     # heavy template TUs are RAM-hungry; more than ~4 cl.exe can exhaust memory
     # on typical machines). Raise on a machine with more RAM, e.g. -Jobs 6.
@@ -582,10 +585,12 @@ Step "4/4  Build DUNE -> opm-common -> opm-grid -> opm-simulators$(if($Upscaling
 
 $buildModule = Join-Path $Root 'build-module.ps1'
 
-# The executable to report at the end. -SimTarget names a target, and for every
+# The executables to report at the end. -SimTarget names targets, and for every
 # target except 'all' that is also the exe name; 'all' builds every flow_*
-# variant, of which 'flow' is the one that carries them all.
-$builtExe = if ($SimTarget -eq 'all') { 'flow' } else { $SimTarget }
+# variant, of which 'flow' is the one that carries them all. "flow,flow_comp"
+# arrives as one string through powershell -File, so split it.
+$SimTarget = @($SimTarget | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$builtExes = @($SimTarget | ForEach-Object { if ($_ -eq 'all') { 'flow' } else { $_ } } | Select-Object -Unique)
 
 # OpenMP applies to the OPM modules only; DUNE is always built without it.
 if ($Mpi) {
@@ -600,7 +605,7 @@ if ($Mpi) {
     & $buildModule opm-simulators -Mpi -OpenMP:$OpenMP -Target $SimTarget -Jobs $Jobs
     # opm-upscaling tools live in examples/, so build the 'all' target with examples on.
     if ($Upscaling) { & $buildModule opm-upscaling -Mpi -OpenMP:$OpenMP -Target all -Extra '-DBUILD_EXAMPLES=ON' -Jobs $Jobs }
-    $exe = Join-Path $Root "build-mpi\opm-simulators\bin\$builtExe.exe"
+    $simBin = Join-Path $Root 'build-mpi\opm-simulators\bin'
 } else {
     & $buildModule dune-common   -Jobs $Jobs
     & $buildModule dune-geometry -Jobs $Jobs
@@ -611,17 +616,20 @@ if ($Mpi) {
     & $buildModule opm-simulators -OpenMP:$OpenMP -Target $SimTarget -Jobs $Jobs
     # opm-upscaling tools live in examples/, so build the 'all' target with examples on.
     if ($Upscaling) { & $buildModule opm-upscaling -OpenMP:$OpenMP -Target all -Extra '-DBUILD_EXAMPLES=ON' -Jobs $Jobs }
-    $exe = Join-Path $Root "build\opm-simulators\bin\$builtExe.exe"
+    $simBin = Join-Path $Root 'build\opm-simulators\bin'
 }
 
-if (Test-Path $exe) {
-    Write-Host "`nSUCCESS: $exe" -ForegroundColor Green
-    Write-Host ("size: {0:N1} MB" -f ((Get-Item $exe).Length / 1MB))
-    if ($Mpi) {
-        Write-Host "Run in parallel:  mpiexec -n 2 `"$exe`" <deck>.DATA --output-dir=<dir>"
+foreach ($builtExe in $builtExes) {
+    $exe = Join-Path $simBin "$builtExe.exe"
+    if (Test-Path $exe) {
+        Write-Host "`nSUCCESS: $exe" -ForegroundColor Green
+        Write-Host ("size: {0:N1} MB" -f ((Get-Item $exe).Length / 1MB))
+        if ($Mpi) {
+            Write-Host "Run in parallel:  mpiexec -n 2 `"$exe`" <deck>.DATA --output-dir=<dir>"
+        }
+    } else {
+        throw "$builtExe.exe was not produced"
     }
-} else {
-    throw "$builtExe.exe was not produced"
 }
 
 if ($Upscaling) {

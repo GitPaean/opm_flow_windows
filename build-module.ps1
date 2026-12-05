@@ -8,7 +8,9 @@
 #   .\build-module.ps1 opm-common -DBUILD_TESTING=OFF --target opmi
 param(
     [Parameter(Mandatory)] [string]$Module,
-    [string]$Target = "install",
+    # One target or several (-Target flow,flow_comp), built in one ninja run so
+    # they share what they have in common.
+    [string[]]$Target = @('install'),
     [switch]$Mpi,
     # Build against Intel MPI (oneAPI, pip-installed impi-rt/impi-devel)
     # instead of MS-MPI. Experimental; uses build-impi\ / install-impi\ trees.
@@ -24,6 +26,9 @@ param(
     [int]$Jobs = 8,
     [string[]]$Extra = @()
 )
+
+# "flow,flow_comp" arrives as one string through powershell -File; split it.
+$Target = @($Target | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 $Root    = $env:OPM_ROOT
 # Fall back to this script's own directory (the layout root) when OPM_ROOT is
@@ -119,9 +124,10 @@ Write-Host "==== configure $Module (MPI=$($Mpi.IsPresent)) ====" -ForegroundColo
 cmake @cmakeArgs
 if ($LASTEXITCODE -ne 0) { throw "$Module configure failed ($LASTEXITCODE)" }
 
-Write-Host "==== build $Module (target=$Target, -j $Jobs) ====" -ForegroundColor Cyan
+Write-Host "==== build $Module (target=$($Target -join ' '), -j $Jobs) ====" -ForegroundColor Cyan
 # -k 0: keep going after a failing edge so all buildable targets still compile
 # (test/example targets may not all be MSVC-clean; we want a full picture).
+# An array argument reaches cmake as separate arguments: --target flow flow_comp.
 cmake --build $Build --target $Target -- -j $Jobs -k 0
 if ($LASTEXITCODE -ne 0) { throw "$Module build failed ($LASTEXITCODE)" }
 Write-Host "==== $Module OK ====" -ForegroundColor Green

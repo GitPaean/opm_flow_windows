@@ -16,11 +16,13 @@
 [CmdletBinding()]
 param(
     [int]$Jobs = 8,
-    # opm-simulators target. flow_blackoil is enough to measure the parallel
+    # opm-simulators target(s). flow_blackoil is enough to measure the parallel
     # gap this tree exists for; package-flow.ps1 -IntelMpi ships `flow`, which
-    # carries every model variant, so pass -SimTarget flow to build for it.
-    [string]$SimTarget = 'flow_blackoil'
+    # carries every black-oil-family model, and `flow_comp`, the compositional
+    # simulator, so pass -SimTarget flow,flow_comp to build for it.
+    [string[]]$SimTarget = @('flow_blackoil')
 )
+$SimTarget = @($SimTarget | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
