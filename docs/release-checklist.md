@@ -6,7 +6,10 @@ Written after doing it, so the pitfalls listed are ones that actually bit.
 Budget: a cold run is a few hours, nearly all of it unattended (vcpkg builds
 the dependencies, then DUNE and the three OPM modules). A machine that has done
 it before is far quicker, because `vcpkg\`, `build-mpi\` and `install-mpi\` are
-kept and only what changed is recompiled.
+kept and only what changed is recompiled. After a change of DUNE release (to
+2.11.0 on 2026-12-06), start `build-mpi\` and `install-mpi\` afresh - and
+`build-impi\`, `install-impi\` for the Intel MPI package: installing over the
+old release leaves the headers the new one dropped in place.
 
 ## 0. Prerequisites
 

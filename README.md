@@ -78,7 +78,7 @@ From a clone of this repo:
 ```powershell
 .\build-all.ps1
 ```
-Clones vcpkg, DUNE (v2.10.0) and OPM, applies the DUNE patches, installs the
+Clones vcpkg, DUNE (v2.11.0) and OPM, applies the DUNE patches, installs the
 dependencies, and builds in order. Result:
 `build\opm-simulators\bin\flow_blackoil.exe`, the black-oil simulator. Run it:
 ```powershell
@@ -91,7 +91,8 @@ top - the commits [opm-sources.json](opm-sources.json) pins, built and run
 together, not whatever the forks' `windows` branches hold on the day you clone
 (see [Pinned OPM sources](#pinned-opm-sources)). `--version` reports the
 development version OPM master carried then, not a release number. The rest is
-pinned too: DUNE to 2.10.0, and vcpkg - whose ports decide the version of
+pinned too: DUNE to 2.11.0 (a tree built with 2.10.0 moves to it on the next
+run), and vcpkg - whose ports decide the version of
 every dependency, Boost, fmt, SuiteSparse and the rest - and, for `-Mpi`,
 Trilinos (for Zoltan) to the commits `opm-sources.json` names. For the
 configuration the release packages ship - every black-oil model in one `flow`
@@ -178,7 +179,7 @@ be a rebase in progress, or one module rebased onto a master the others have not
 caught up with. So `build-all.ps1` does not build the branch heads: it checks
 each module out at the commit [opm-sources.json](opm-sources.json) pins - a set
 that was built and run together (SPE1 and Norne), the way DUNE is pinned to
-`v2.10.0`. A pinned commit stays fetchable after a rebase takes it off the
+`v2.11.0`. A pinned commit stays fetchable after a rebase takes it off the
 branch, since GitHub serves commits by id.
 ```powershell
 .\build-all.ps1 -OpmLatest           # the branch heads instead of the pins
@@ -225,7 +226,7 @@ again; then rebuild DUNE and OPM against what it installed.
 .\build-all.ps1 -SkipClone           # sources already cloned
 .\build-all.ps1 -SkipDeps            # vcpkg packages already installed (still installs any that are missing)
 .\build-all.ps1 -Jobs 6              # parallel compile jobs per module (default 4; raise on a high-RAM machine)
-.\build-all.ps1 -DuneVersion v2.10.0
+.\build-all.ps1 -DuneVersion v2.10.0 # the previous DUNE release (its own dune-grid patch: patches\v2.10.0\)
 .\build-all.ps1 -OpmOrg <user> -OpmBranch <branch>   # default GitPaean / windows
 .\build-all.ps1 -OpmLatest           # new clones at the branch heads, not the pinned commits
 .\build-all.ps1 -VcpkgRef <ref>      # a new vcpkg clone at <ref>, not the pinned commit (also -TrilinosRef)

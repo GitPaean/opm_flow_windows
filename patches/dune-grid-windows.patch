@@ -1,25 +1,5 @@
-diff --git a/dune/grid/io/file/gmshreader.hh b/dune/grid/io/file/gmshreader.hh
-index 192c0d228..964863519 100644
---- a/dune/grid/io/file/gmshreader.hh
-+++ b/dune/grid/io/file/gmshreader.hh
-@@ -26,6 +26,15 @@
- #include <dune/grid/common/boundarysegment.hh>
- #include <dune/grid/common/gridfactory.hh>
- 
-+// MSVC lacks the POSIX large-file functions ftello/fseeko; map them to the
-+// Microsoft 64-bit equivalents so the Gmsh reader compiles natively. (off_t is
-+// already provided by MSVC's <sys/types.h>, so it is not redefined here.)
-+#if defined(_MSC_VER)
-+#include <cstdio>
-+#define ftello _ftelli64
-+#define fseeko _fseeki64
-+#endif
-+
- namespace Dune
- {
- 
 diff --git a/dune/grid/yaspgrid.hh b/dune/grid/yaspgrid.hh
-index bf7c95e59..754418078 100644
+index 830a97c35..cdbe49844 100644
 --- a/dune/grid/yaspgrid.hh
 +++ b/dune/grid/yaspgrid.hh
 @@ -335,12 +335,19 @@ namespace Dune {
@@ -48,19 +28,3 @@ index bf7c95e59..754418078 100644
        typename std::array<std::deque<Intersection>, power(2,dim)>::iterator
          send_overlapfront_overlapfront_it = g.send_overlapfront_overlapfront_data.begin();
        typename std::array<std::deque<Intersection>, power(2,dim)>::iterator
-@@ -1427,10 +1434,12 @@ namespace Dune {
-     {
-       YGridLevelIterator g = begin(level);
- 
--      // sum over all components of the codimension
-+      // sum over all components of the codimension.
-+      // Use auto, not std::array<...>::iterator: dataBegin()/dataEnd() return a
-+      // raw pointer, which IS the array iterator on libstdc++ but NOT on MSVC
-+      // (where std::array's iterator is a distinct wrapper class).
-       int count = 0;
--      typedef typename std::array<YGridComponent<Coordinates>, Dune::power(2,dim)>::iterator DAI;
--      for (DAI it = g->overlapfront[codim].dataBegin(); it != g->overlapfront[codim].dataEnd(); ++it)
-+      for (auto it = g->overlapfront[codim].dataBegin(); it != g->overlapfront[codim].dataEnd(); ++it)
-         count += it->totalsize();
- 
-       return count;

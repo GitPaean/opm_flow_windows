@@ -4,7 +4,7 @@
 
   Runs the whole workflow described in BUILD_WINDOWS.md:
     1. generate the POSIX compatibility shims under compat\include
-    2. clone vcpkg, DUNE (pinned to v2.10.0) and the OPM modules   (-SkipClone to skip)
+    2. clone vcpkg, DUNE (pinned to v2.11.0) and the OPM modules   (-SkipClone to skip)
     3. bootstrap vcpkg and install the dependencies                (-SkipDeps  to skip)
     4. build, in order: DUNE -> opm-common -> opm-grid -> opm-simulators (flow_blackoil)
 
@@ -55,7 +55,11 @@ param(
     # heavy template TUs are RAM-hungry; more than ~4 cl.exe can exhaust memory
     # on typical machines). Raise on a machine with more RAM, e.g. -Jobs 6.
     [int]$Jobs = 4,
-    [string]$DuneVersion = 'v2.10.0',
+    # The DUNE release to build. patches\ holds the DUNE patches for this one;
+    # an older release whose sources differ has its own under patches\<tag>\
+    # (v2.10.0 is still buildable that way). An existing checkout moves to the
+    # release given, its previous release's patches taken back out first.
+    [string]$DuneVersion = 'v2.11.0',
     # GitHub org and branch to clone opm-common/opm-grid/opm-simulators from.
     # Upstream OPM does not build with MSVC on its own: the Windows/MSVC fixes
     # live on the 'windows' branch of the GitPaean forks, rebased onto OPM
@@ -150,20 +154,57 @@ function Build-Zoltan {
     Invoke-Native { cmake --build $bld --target install -- -j $Jobs }
 }
 
+# The DUNE patch file for a DUNE release: patches\<tag>\<file> if that release
+# has its own, else patches\<file> (the one for the pinned release).
+function Get-DunePatch {
+    param([string]$Version, [string]$PatchFile)
+    $own = Join-Path $Root "patches\$Version\$PatchFile"
+    if (Test-Path $own) { return $own }
+    return (Join-Path $Root "patches\$PatchFile")
+}
+
+# Whether a patch is applied to a checkout: its reverse applies.
+function Test-PatchApplied {
+    param([string]$Dir, [string]$Patch)
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    git -C $Dir apply --reverse --check $Patch 2>$null
+    $applied = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $prev
+    return $applied
+}
+
+# Check a DUNE module out at $DuneVersion. git will not move a checkout whose
+# patched files differ in the release it moves to, so a checkout of another
+# release has that release's patch taken back out first - exactly the patch's
+# changes, nothing else.
+function Set-DuneRelease {
+    param([string]$Module, [string]$PatchFile)
+    $dst = Join-Path $Root "src\$Module"
+    if ($PatchFile) {
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        $tag = git -C $dst describe --tags --exact-match HEAD 2>$null
+        $ErrorActionPreference = $prev
+        if ($tag -and $tag -ne $DuneVersion) {
+            $old = Get-DunePatch $tag $PatchFile
+            if ((Test-Path $old) -and (Test-PatchApplied $dst $old)) {
+                Invoke-Native { git -C $dst apply --reverse $old }
+                Write-Host "  ${Module}: took the $tag patch out to move to $DuneVersion"
+            }
+        }
+    }
+    Invoke-Native { git -C $dst checkout --quiet $DuneVersion }
+}
+
 # Apply a Windows/MSVC patch to a DUNE module (DUNE is built from source, so the
 # fixes must be applied to the fresh checkout). Idempotent: skips if already applied.
 function Apply-DunePatch {
     param([string]$Module, [string]$PatchFile)
     $dst   = Join-Path $Root "src\$Module"
-    $patch = Join-Path $Root "patches\$PatchFile"
+    $patch = Get-DunePatch $DuneVersion $PatchFile
     if (-not (Test-Path $patch)) { Write-Warning "patch not found: $patch"; return }
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    git -C $dst apply --reverse --check $patch 2>$null    # succeeds if already applied
-    $already = ($LASTEXITCODE -eq 0)
-    $ErrorActionPreference = $prev
-    if ($already) { Write-Host "  ${Module}: Windows patch already applied"; return }
+    if (Test-PatchApplied $dst $patch) { Write-Host "  ${Module}: Windows patch already applied"; return }
     Invoke-Native { git -C $dst apply $patch }
-    Write-Host "  ${Module}: applied $PatchFile"
+    Write-Host "  ${Module}: applied $($patch.Substring($Root.Length + 1))"
 }
 
 # --------------------------------------------------------------------------
@@ -438,6 +479,7 @@ if (-not $SkipClone) {
     # mirrors them with the same commits and tags. Fall back to the mirror when
     # GitLab does not answer: its proxy returning 524 once stopped the weekly
     # build before it compiled anything.
+    $dunePatches = @{ 'dune-common' = 'dune-common-windows.patch'; 'dune-grid' = 'dune-grid-windows.patch' }
     foreach ($m in 'dune-common','dune-geometry','dune-grid','dune-istl') {
         $dst = Join-Path $Root "src\$m"
         if (-not (Test-Path (Join-Path $dst '.git'))) {
@@ -461,11 +503,11 @@ if (-not $SkipClone) {
         $haveTag = ($LASTEXITCODE -eq 0)
         $ErrorActionPreference = $prev
         if (-not $haveTag) { Invoke-Native { git -C $dst fetch --tags --quiet } }
-        Invoke-Native { git -C $dst checkout --quiet $DuneVersion }
+        Set-DuneRelease $m $dunePatches[$m]
     }
     # Apply the DUNE Windows/MSVC patches (DUNE is built from source).
-    Apply-DunePatch 'dune-common' 'dune-common-windows.patch'
-    Apply-DunePatch 'dune-grid'   'dune-grid-windows.patch'
+    Apply-DunePatch 'dune-common' $dunePatches['dune-common']
+    Apply-DunePatch 'dune-grid'   $dunePatches['dune-grid']
     foreach ($m in $opmModules) {
         $dst = Join-Path $Root "src\$m"
         if (-not (Test-Path (Join-Path $dst '.git'))) {

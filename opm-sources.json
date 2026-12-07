@@ -4,7 +4,7 @@
   "branch": "windows",
   "modules": {
     "opm-common": {
-      "commit": "a9eda2fc3dd433fc64b22cfa7be1f684b185b84c",
+      "commit": "9280092ff7620fce3bbb533d718ba024f03ce506",
       "upstream": "163adf86994515296206f5f25dc7b7b8501a8f29"
     },
     "opm-grid": {

@@ -15,11 +15,13 @@ branch as of 2026-12-04, rebased onto the OPM master of that day. The rebase of
 DebugFlags commit; that of 2026-11-30 changed no commit. The master of
 2026-12-03 needed opm-simulators' "Give the early-bird type tag the disabled
 tracer model" and that of 2026-12-04 "Default FlashRateVector's copy
-constructor" (see the sections on each below).
+constructor" (see the sections on each below). The move to DUNE 2.11.0 on
+2026-12-06 added opm-common's "Compute the saturation-pressure damping without
+a branch" (see "DUNE 2.11.0" below).
 
 | repository (`windows` branch of GitPaean/...) | commits |
 |---|---|
-| opm-common | Portability and cross-platform fixes exposed by a Windows build · Pin LF line endings for Eclipse test data · Windows/MSVC enablement · Link MPI directly when the DUNE modules do not propagate it · Share the FCMacros.h fallback through opm-common |
+| opm-common | Portability and cross-platform fixes exposed by a Windows build · Pin LF line endings for Eclipse test data · Windows/MSVC enablement · Link MPI directly when the DUNE modules do not propagate it · Share the FCMacros.h fallback through opm-common · Compute the saturation-pressure damping without a branch |
 | opm-grid | Enable Fortran only when a compiler exists, and fall back for FCMacros.h · Pin LF line endings for Eclipse test data |
 | opm-simulators | Portability fixes and bugs exposed by a Windows build · Provide Windows equivalents for the POSIX interfaces used · Exempt the simulator from Windows power throttling · Pin LF line endings for Eclipse test data · Harden reservoir coupling slave spawning for process-manager launch contexts · Give the early-bird type tag the disabled tracer model · Default FlashRateVector's copy constructor |
 | opm-upscaling | Build on MSVC: Fortran only when a compiler exists, fall back for FCMacros.h · Pin LF line endings for the Eclipse test data |
@@ -39,7 +41,8 @@ plus opm-common's EclIO, ERst, constants, msim_ACTIONX, hysteresis, opmflash,
 ParseContextTests, ParseContext_EXIT1, MultisegmentWellTests and UDQTests and
 opm-simulators' outputdir and tasklets_failure. On the master of 2026-12-04
 `windows-minimal` needs the early-bird commit too, or flow does not build;
-flow_comp needs the FlashRateVector one. The `windows` of 2026-12-04 builds
+flow_comp needs the FlashRateVector one with DUNE 2.10.0, and opm-common's
+saturation-pressure one with 2.11.0. The `windows` of 2026-12-04 builds
 flow and flow_comp against MS-MPI and Intel MPI and runs SPE1 (32/22/18),
 Norne 4x1 (1648/1296/2492: four linear iterations fewer than on the master of
 2026-11-30) and opm-tests' 1D_COMP (serially and on 2 ranks).
@@ -162,10 +165,20 @@ Configured via `build-module.ps1` `CMAKE_CXX_FLAGS`:
 - `/bigobj` — template-heavy TUs exceed the default object section cap.
 - `-D_USE_MATH_DEFINES` — expose `M_PI` etc. from `<cmath>`.
 
-## dune-grid (v2.10.0)
-- `dune/grid/io/file/gmshreader.hh`: MSVC lacks POSIX `ftello`/`fseeko`/`off_t`.
-  Added an `#if defined(_MSC_VER)` shim mapping them to `_ftelli64`/`_fseeki64`
-  (off_t is already provided by MSVC `<sys/types.h>`, so not redefined).
+## dune-grid
+- `dune/grid/yaspgrid.hh` (building a YGridLevel): the insertion cursors were
+  `std::array<...>::iterator`, then passed to `setBegin()`/`finalize()`, which
+  take a raw pointer - the same type on libstdc++, a distinct class on MSVC.
+  They are `.data()` pointers now. `patches/dune-grid-windows.patch`, for
+  2.11.0, is this alone.
+- DUNE 2.10.0 only (`patches/v2.10.0/dune-grid-windows.patch`, which also
+  carries the change above):
+  - `dune/grid/io/file/gmshreader.hh`: MSVC lacks POSIX `ftello`/`fseeko`/`off_t`.
+    Added an `#if defined(_MSC_VER)` shim mapping them to `_ftelli64`/`_fseeki64`
+    (off_t is already provided by MSVC `<sys/types.h>`, so not redefined).
+    2.11.0's Gmsh reader no longer calls them.
+  - yaspgrid's `size()` count loop (see "Full build" below); 2.11.0 uses
+    `auto` there already.
 
 ## Build flags note
 - Setting `CMAKE_CXX_FLAGS` overrides `CMAKE_CXX_FLAGS_INIT`, dropping CMake's
@@ -433,6 +446,41 @@ Found 2026-10-13: the Windows build ran SPE10 (opm-tests `spe10/`, `START 1 JAN
   compiles it for that type tag.
 - Fix ("Default FlashRateVector's copy constructor"): the copy constructor is
   defaulted, as `NcpRateVector`'s and the boundary rate vectors' already are.
+- DUNE 2.11.0 has no `FieldVector<K, 1>` specialization; its constructor from
+  a scalar takes number types only, so there the hand-written copy compiles.
+  The commit stays for `-DuneVersion v2.10.0` until upstream has it:
+  OPM/opm-simulators#7785 defaults `ImmiscibleRateVector`'s and
+  `RichardsRateVector`'s copies too.
+
+## DUNE 2.11.0 (2026-12-06)
+The harness builds DUNE 2.11.0; `-DuneVersion v2.10.0` still builds 2.10.0.
+- dune-common: `patches/dune-common-windows.patch` applies to both releases
+  unchanged and is still needed (MPI 3.0 gate, MPI-3 complex types,
+  `PoolAllocator::max_size()`).
+- dune-grid: only the yaspgrid cursor change is left (see "dune-grid" above).
+- `build-all.ps1` takes a release's own patch from `patches/<tag>/` where it
+  has one, and moves an existing checkout to `-DuneVersion` after taking its
+  previous release's patch back out - git does not move a checkout whose
+  patched files differ in the release it moves to.
+- opm-common `opm/material/constraintsolvers/SaturationPressure.hpp`: 2.11 made
+  `DenseVector::infinity_norm()` constexpr. `flow_comp`'s `main()` sets its
+  parameters up through `FlowCompProblem<0, true>`, whose
+  `readEquilInitialCondition_()` instantiates the saturation-pressure solver
+  for zero components; there the Newton step is a `FieldVector<double, 0>`,
+  its norm folds to the constant 0, and MSVC rejects `Scalar{2} / stepNorm` in
+  the branch that never runs (C2124, divide or mod by zero).
+- Fix ("Compute the saturation-pressure damping without a branch"): the
+  damping is `std::min(Scalar{1}, Scalar{2} / std::max(stepNorm, Scalar{2}))`,
+  the same factor as before for every step norm, zero and NaN included.
+- Checked with `build-all.ps1 -Mpi -OpenMP -SimTarget flow,flow_comp` from
+  scratch in a new root (54 min at `-Jobs 6`): SPE1, opm-tests' 1D_COMP
+  (serially, on 2 ranks, with tuning on 2 threads) and Norne 4x1 give the
+  iteration counts of the 2.10.0 build, and restart and summary files that
+  compareECL finds identical at tolerances 0 0; Norne 4x1 takes the same
+  time (199 s against 200 s). `build-intelmpi.ps1 -SimTarget flow,flow_comp`
+  then built the Intel MPI tree in that root (52 min): SPE1, 1D_COMP and
+  Norne on 2 ranks of 2 threads give the counts of the 2.10.0 Intel MPI
+  build and identical restart and summary files (Norne 232 s against 226 s).
 
 ## MPI support — MS-MPI on Windows  (RESOLVED — see "Zoltan for Windows" + "MPI RESULT" below)
 MS-MPI installed; DUNE (all 4) + opm-common build with MPI. opm-grid couples MPI
@@ -517,7 +565,8 @@ Building the default `all` target produced **all 39 production flow_* variants**
 
 - dune-grid `dune/grid/yaspgrid.hh` (size() count loop): `std::array<...>::iterator`
   typedef -> `auto`. dataBegin()/dataEnd() return raw pointers, which are the
-  array iterator on libstdc++ but a distinct wrapper class on MSVC.
+  array iterator on libstdc++ but a distinct wrapper class on MSVC. (DUNE
+  2.10.0 only: 2.11.0 has `auto` there.)
 - opm-common `opm/material/Constants.hpp`: `kb = R/Na` and
   `hRed = h/(2*std::numbers::pi_v<Scalar>)` fail when Scalar is the compositional
   autodiff type (its arithmetic isn't constexpr, and `pi_v<Scalar>` instantiates

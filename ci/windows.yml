@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 env:
-  DUNE_VERSION: v2.10.0
+  DUNE_VERSION: v2.11.0
   # Use the GitHub Actions cache as a vcpkg binary cache so dependency builds are
   # incremental across runs.
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"

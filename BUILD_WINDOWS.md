@@ -16,7 +16,7 @@ and the build order — is captured here and automated by `build-all.ps1`.
 ```
 opm_flow\                     <- OPM_ROOT
   src\
-    dune-common\  dune-geometry\  dune-grid\  dune-istl\   (DUNE 2.10.0)
+    dune-common\  dune-geometry\  dune-grid\  dune-istl\   (DUNE 2.11.0)
     opm-common\   opm-grid\       opm-simulators\          (OPM, with Win/MSVC fixes)
   vcpkg\                      <- dependency manager (Boost, fmt, SuiteSparse, BLAS/LAPACK)
   compat\include\            <- small POSIX shims supplied by THIS build harness
@@ -93,12 +93,15 @@ git -C vcpkg remote add origin https://github.com/microsoft/vcpkg.git
 git -C vcpkg fetch --depth 1 origin $lock.vcpkg.commit
 git -C vcpkg checkout --detach FETCH_HEAD
 
-# DUNE core modules, pinned to the 2.10.0 release
+# DUNE core modules, pinned to the 2.11.0 release
 # (https://github.com/dune-project/$m.git mirrors them if the GitLab is down)
 foreach ($m in 'dune-common','dune-geometry','dune-grid','dune-istl') {
   git clone -c core.autocrlf=false https://gitlab.dune-project.org/core/$m.git src\$m
-  git -C src\$m checkout v2.10.0
+  git -C src\$m checkout v2.11.0
 }
+# and their patches (build-all.ps1 applies them too; §14 lists them)
+git -C src\dune-common apply "$PWD\patches\dune-common-windows.patch"
+git -C src\dune-grid   apply "$PWD\patches\dune-grid-windows.patch"
 
 # OPM modules: the 'windows' branch of the forks carrying the Windows fixes on
 # top of OPM master - upstream does not build with MSVC on its own - checked out
@@ -115,8 +118,10 @@ foreach ($m in 'opm-common','opm-grid','opm-simulators') {
 > rewrites text files to CRLF, and OPM's position-sensitive Eclipse test files
 > (e.g. `tests/ECLFILE.FINIT`) reject the inserted `\r`.
 
-> DUNE 2.10.0 satisfies OPM's `>= 2.9` requirement and is well tested. Avoid
-> DUNE `master` (2.11-dev), which can drift ahead of what OPM master tracks.
+> DUNE 2.11.0 satisfies OPM's `>= 2.9` requirement. 2.10.0 builds too
+> (`build-all.ps1 -DuneVersion v2.10.0`, which takes its own dune-grid patch from
+> `patches\v2.10.0\`). Avoid DUNE `master`, which can drift ahead of what OPM
+> master tracks.
 
 ---
 
@@ -412,7 +417,7 @@ harness (`setup-env.ps1`, `build-module.ps1`, `build-all.ps1`) committed under
 Key points it implements:
 - `runs-on: windows-2022` — the runner already has MSVC + CMake + Ninja, so §3 is skipped.
 - Checks out `opm-simulators` (this repo) plus `opm-common` and `opm-grid` as
-  siblings, and clones DUNE at `v2.10.0`, into a single layout root.
+  siblings, and clones DUNE at `v2.11.0`, into a single layout root.
 - Copies the harness scripts to that root so `build-all.ps1`'s `$Root` resolves
   to it, then runs `build-all.ps1 -SkipClone`.
 - Uses vcpkg's **GitHub Actions binary cache** (`VCPKG_BINARY_SOURCES=clear;x-gha,readwrite`)
@@ -544,16 +549,24 @@ The OPM source fixes live in the opm-common/opm-grid/opm-simulators commits.
 Beyond those, the **only dependency source patches are in DUNE** — Trilinos/Zoltan
 and every vcpkg package build unmodified. The DUNE patches are shipped as
 `patches\*.patch` and applied automatically by `build-all.ps1` right after the
-DUNE checkout (idempotently).
+DUNE checkout (idempotently). They are for the pinned DUNE 2.11.0; a release
+whose sources differ has its own under `patches\<tag>\`, which `-DuneVersion`
+picks.
 
 | Package | File | Why | Needed for |
 |---------|------|-----|------------|
-| dune-grid | `dune/grid/io/file/gmshreader.hh` | POSIX `ftello`/`fseeko` → `_ftelli64`/`_fseeki64` | **serial + MPI** |
+| dune-grid | `dune/grid/yaspgrid.hh` | the YGrid insertion cursors were `std::array<...>::iterator`, passed where a raw pointer is taken; MSVC's array iterator is a class, not a pointer, so they are `.data()` pointers now | **serial + MPI** |
 | dune-common | `cmake/modules/DuneCommonMacros.cmake` | drop `find_package(MPI 3.0)` gate (CMake sees MS-MPI as v2.0) | MPI only |
 | dune-common | `dune/common/parallel/mpitraits.hh` | guard `MPI_CXX_*_COMPLEX` (MPI-3 types absent in MS-MPI) | MPI only |
 | dune-common | `dune/common/poolallocator.hh` | `PoolAllocator::max_size()` returned 1; MSVC's `std::set`/`std::map` throw `length_error("map/set too long")` once `size()` reaches the allocator's `max_size()`, so dune-istl's AMG aggregation (used by the `amg`/`cpr`/`cprw` linear solvers, incl. flow's default) aborted on the first solve | **serial + MPI** |
 
 dune-geometry and dune-istl need **no** patches.
+
+DUNE 2.10.0 (`-DuneVersion v2.10.0`) takes `patches\v2.10.0\dune-grid-windows.patch`
+instead, which also maps `gmshreader.hh`'s POSIX `ftello`/`fseeko` to
+`_ftelli64`/`_fseeki64` and makes yaspgrid's `size()` count loop use `auto`
+(2.11.0 has neither problem). With 2.11.0, flow_comp needs one change in
+opm-common instead, as an OPM source fix: see PATCHES.md, "DUNE 2.11.0".
 
 **Zoltan / Trilinos:** zero source patches — only CMake configure flags
 (Zoltan-only, MS-MPI without wrappers, `-DTPL_ENABLE_DLlib=OFF -DTPL_ENABLE_Pthread=OFF`); see §13.
