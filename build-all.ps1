@@ -163,11 +163,15 @@ function Get-DunePatch {
     return (Join-Path $Root "patches\$PatchFile")
 }
 
+# The patches are LF. A DUNE checkout from before build-all.ps1 cloned with
+# core.autocrlf=false has CRLF files, which no LF patch matches as they are.
+# With core.autocrlf=input git apply reads CRLF as LF and writes LF, so the same
+# patch matches - and is applied or taken out - in either kind of checkout.
 # Whether a patch is applied to a checkout: its reverse applies.
 function Test-PatchApplied {
     param([string]$Dir, [string]$Patch)
     $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    git -C $Dir apply --reverse --check $Patch 2>$null
+    git -C $Dir -c core.autocrlf=input apply --reverse --check $Patch 2>$null
     $applied = ($LASTEXITCODE -eq 0)
     $ErrorActionPreference = $prev
     return $applied
@@ -187,7 +191,21 @@ function Set-DuneRelease {
         if ($tag -and $tag -ne $DuneVersion) {
             $old = Get-DunePatch $tag $PatchFile
             if ((Test-Path $old) -and (Test-PatchApplied $dst $old)) {
-                Invoke-Native { git -C $dst apply --reverse $old }
+                Invoke-Native { git -C $dst -c core.autocrlf=input apply --reverse $old }
+                # The patched files hold the release's content again, written
+                # as LF. In a CRLF checkout the index still has their CRLF
+                # sizes, and git takes a file whose size differs for changed
+                # without reading it. So check that they are the release's,
+                # then check them out anew - which changes no content.
+                $files = @(git -C $dst apply --numstat $old | ForEach-Object { ($_ -split "`t")[2] })
+                $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+                git -C $dst diff --quiet HEAD -- $files
+                $same = ($LASTEXITCODE -eq 0)
+                $ErrorActionPreference = $prev
+                if (-not $same) {
+                    throw "src\${Module} has changes besides the $tag patch in $($files -join ', '): move it to $DuneVersion by hand"
+                }
+                Invoke-Native { git -C $dst checkout --quiet HEAD -- $files }
                 Write-Host "  ${Module}: took the $tag patch out to move to $DuneVersion"
             }
         }
@@ -203,7 +221,7 @@ function Apply-DunePatch {
     $patch = Get-DunePatch $DuneVersion $PatchFile
     if (-not (Test-Path $patch)) { Write-Warning "patch not found: $patch"; return }
     if (Test-PatchApplied $dst $patch) { Write-Host "  ${Module}: Windows patch already applied"; return }
-    Invoke-Native { git -C $dst apply $patch }
+    Invoke-Native { git -C $dst -c core.autocrlf=input apply $patch }
     Write-Host "  ${Module}: applied $($patch.Substring($Root.Length + 1))"
 }
 

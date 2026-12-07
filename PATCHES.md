@@ -462,6 +462,13 @@ The harness builds DUNE 2.11.0; `-DuneVersion v2.10.0` still builds 2.10.0.
   has one, and moves an existing checkout to `-DuneVersion` after taking its
   previous release's patch back out - git does not move a checkout whose
   patched files differ in the release it moves to.
+- A DUNE checkout cloned before `build-all.ps1` passed `core.autocrlf=false` has
+  CRLF files, which the LF patches do not match as they are (found moving this
+  machine's own 2.10.0 checkouts, 2026-12-07). `build-all.ps1` runs `git apply`
+  with `core.autocrlf=input`, which reads CRLF as LF and writes LF, and checks
+  the files a patch touched out anew after taking it out: the index still holds
+  their CRLF sizes, and git takes a file whose size changed for modified
+  without reading it. Tested on LF and CRLF clones, 2.10.0 to 2.11.0 and back.
 - opm-common `opm/material/constraintsolvers/SaturationPressure.hpp`: 2.11 made
   `DenseVector::infinity_norm()` constexpr. `flow_comp`'s `main()` sets its
   parameters up through `FlowCompProblem<0, true>`, whose
