@@ -1,5 +1,5 @@
 {
-  "snapshot": "2026-12-04",
+  "snapshot": "2026-12-07",
   "org": "GitPaean",
   "branch": "windows",
   "modules": {
@@ -8,12 +8,12 @@
       "upstream": "163adf86994515296206f5f25dc7b7b8501a8f29"
     },
     "opm-grid": {
-      "commit": "26aefd8a8cd8fdaca415fe6b29b740e47d1d7a17",
-      "upstream": "1c4c3260b0c0819d023239d0b2d463fa266c1b86"
+      "commit": "82544e55ae6439724517bf33c477a867dd1fcbe8",
+      "upstream": "f4a2fecbe53ea30aa5567fbbdb43c273dda42ab8"
     },
     "opm-simulators": {
-      "commit": "0798ee35af34778db370295f0ab7bddf7bcfb475",
-      "upstream": "651aeaf33b44c8478c33b9f666d94aa65ead4af6"
+      "commit": "be06364a824a62e31ba0a927905940219a5e495f",
+      "upstream": "d50cbdcc84373efc7ff5693b0e95dad60ae7b18b"
     },
     "opm-upscaling": {
       "commit": "511a903ee5fc903b75b49383016a08a2225ff389",

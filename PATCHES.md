@@ -3,30 +3,31 @@
 Patches applied to the source trees to build OPM-flow natively on Windows with
 MSVC. Kept here so they can be upstreamed as PRs.
 
-## The series as it stands (2026-12-04, on OPM master of that day)
+## The series as it stands (2026-12-07, on OPM master of that day)
 
 The sections below are the working record, in the order things were found.
 What is on the branches is the folded result: one commit per topic, each
 message saying what it changes and why, with no fix-up commits. The trees
 are exactly what the record below describes. The commits the harness builds
 are pinned in [opm-sources.json](opm-sources.json). The table is the `windows`
-branch as of 2026-12-04, rebased onto the OPM master of that day. The rebase of
+branch as of 2026-12-07, rebased onto the OPM master of that day. The rebase of
 2026-11-27, onto the master with OPM/opm-simulators#7756, dropped the
 DebugFlags commit; that of 2026-11-30 changed no commit. The master of
 2026-12-03 needed opm-simulators' "Give the early-bird type tag the disabled
 tracer model" and that of 2026-12-04 "Default FlashRateVector's copy
-constructor" (see the sections on each below). The move to DUNE 2.11.0 on
-2026-12-06 added opm-common's "Compute the saturation-pressure damping without
-a branch" (see "DUNE 2.11.0" below).
+constructor" (see the sections on each below); both went upstream as
+OPM/opm-simulators#7784 and #7785, and the rebase of 2026-12-07 dropped them.
+The move to DUNE 2.11.0 on 2026-12-06 added opm-common's "Compute the
+saturation-pressure damping without a branch" (see "DUNE 2.11.0" below).
 
 | repository (`windows` branch of GitPaean/...) | commits |
 |---|---|
 | opm-common | Portability and cross-platform fixes exposed by a Windows build · Pin LF line endings for Eclipse test data · Windows/MSVC enablement · Link MPI directly when the DUNE modules do not propagate it · Share the FCMacros.h fallback through opm-common · Compute the saturation-pressure damping without a branch |
 | opm-grid | Enable Fortran only when a compiler exists, and fall back for FCMacros.h · Pin LF line endings for Eclipse test data |
-| opm-simulators | Portability fixes and bugs exposed by a Windows build · Provide Windows equivalents for the POSIX interfaces used · Exempt the simulator from Windows power throttling · Pin LF line endings for Eclipse test data · Harden reservoir coupling slave spawning for process-manager launch contexts · Give the early-bird type tag the disabled tracer model · Default FlashRateVector's copy constructor |
+| opm-simulators | Portability fixes and bugs exposed by a Windows build · Provide Windows equivalents for the POSIX interfaces used · Exempt the simulator from Windows power throttling · Pin LF line endings for Eclipse test data · Harden reservoir coupling slave spawning for process-manager launch contexts |
 | opm-upscaling | Build on MSVC: Fortran only when a compiler exists, fall back for FCMacros.h · Pin LF line endings for the Eclipse test data |
 
-`windows-minimal` as of 2026-11-30, on the OPM master of that day: opm-common
+`windows-minimal` as of 2026-12-07, on the OPM master of that day: opm-common
 is that master itself; opm-grid and opm-upscaling carry "Enable Fortran only
 when a compiler exists"; opm-simulators carries only "Provide Windows
 equivalents for the POSIX interfaces used" (the `_WIN32` parts only:
@@ -35,17 +36,24 @@ header without the `uname()`/`sysconf()` lines and the user from `USERNAME`,
 `<io.h>` in `Main.cpp`). A clean build from a prefix holding only DUNE, Zoltan
 and the vcpkg libraries builds opm-common with its test_util programs,
 opm-grid, flow and the 25 opm-upscaling tools, and runs SPE1 and Norne 4x1
-(1648/1296/2496) - clean on the master of 2026-11-26, rebuilt on those of
-2026-11-27 and 2026-11-30. The `windows` of 2026-11-30 passed the same runs
+(1648/1296/2496; 2492 linear iterations on the master of 2026-12-07) - clean
+on the master of 2026-11-26, rebuilt on those of 2026-11-27, 2026-11-30 and
+2026-12-07 (the last against its prefix's DUNE 2.10.0). The `windows` of
+2026-11-30 passed the same runs
 plus opm-common's EclIO, ERst, constants, msim_ACTIONX, hysteresis, opmflash,
 ParseContextTests, ParseContext_EXIT1, MultisegmentWellTests and UDQTests and
 opm-simulators' outputdir and tasklets_failure. On the master of 2026-12-04
-`windows-minimal` needs the early-bird commit too, or flow does not build;
-flow_comp needs the FlashRateVector one with DUNE 2.10.0, and opm-common's
-saturation-pressure one with 2.11.0. The `windows` of 2026-12-04 builds
+`windows-minimal` needed the early-bird commit too, or flow did not build, and
+flow_comp the FlashRateVector one; both are upstream since 2026-12-07.
+flow_comp with DUNE 2.11.0 needs opm-common's saturation-pressure commit as
+well, which only `windows` carries. The `windows` of 2026-12-04 builds
 flow and flow_comp against MS-MPI and Intel MPI and runs SPE1 (32/22/18),
 Norne 4x1 (1648/1296/2492: four linear iterations fewer than on the master of
-2026-11-30) and opm-tests' 1D_COMP (serially and on 2 ranks).
+2026-11-30) and opm-tests' 1D_COMP (serially and on 2 ranks). The `windows`
+of 2026-12-07, built with DUNE 2.11.0 against MS-MPI (with OpenMP) and Intel
+MPI, gives the same iteration counts, and restart and summary files of SPE1,
+1D_COMP (serially, on 2 ranks, with tuning) and Norne (4x1; 2x2 with Intel
+MPI) identical to those of the 2026-12-04 build (compareECL, tolerances 0 0).
 
 ### VS 2026 and VS 2022 branches (since 2026-11-24)
 
@@ -433,6 +441,8 @@ Found 2026-10-13: the Windows build ran SPE10 (opm-tests `spe10/`, `START 1 JAN
   explicitly, it gives the same error.
 - Fix ("Give the early-bird type tag the disabled tracer model"):
   `TracerModel<TypeTag, TTag::FlowEarlyBird>` is `DisabledTracerModel<TypeTag>`.
+- Upstream since 2026-12-07 (OPM/opm-simulators#7784); the rebase of that day
+  dropped the commit.
 
 ## opm-simulators — FlashRateVector's copy constructor (2026-12-04)
 - `flow_comp`'s `main()` sets its parameters up with `FlowCompProblem<0, true>`,
@@ -448,9 +458,9 @@ Found 2026-10-13: the Windows build ran SPE10 (opm-tests `spe10/`, `START 1 JAN
   defaulted, as `NcpRateVector`'s and the boundary rate vectors' already are.
 - DUNE 2.11.0 has no `FieldVector<K, 1>` specialization; its constructor from
   a scalar takes number types only, so there the hand-written copy compiles.
-  The commit stays for `-DuneVersion v2.10.0` until upstream has it:
-  OPM/opm-simulators#7785 defaults `ImmiscibleRateVector`'s and
-  `RichardsRateVector`'s copies too.
+- Upstream since 2026-12-07 as OPM/opm-simulators#7785, which defaults
+  `ImmiscibleRateVector`'s and `RichardsRateVector`'s copies too; the rebase
+  of that day dropped the commit.
 
 ## DUNE 2.11.0 (2026-12-06)
 The harness builds DUNE 2.11.0; `-DuneVersion v2.10.0` still builds 2.10.0.
