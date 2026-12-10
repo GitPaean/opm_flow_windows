@@ -3,14 +3,14 @@
 Patches applied to the source trees to build OPM-flow natively on Windows with
 MSVC. Kept here so they can be upstreamed as PRs.
 
-## The series as it stands (2026-12-07, on OPM master of that day)
+## The series as it stands (2026-12-10, on OPM master of that day)
 
 The sections below are the working record, in the order things were found.
 What is on the branches is the folded result: one commit per topic, each
 message saying what it changes and why, with no fix-up commits. The trees
 are exactly what the record below describes. The commits the harness builds
 are pinned in [opm-sources.json](opm-sources.json). The table is the `windows`
-branch as of 2026-12-07, rebased onto the OPM master of that day. The rebase of
+branch as of 2026-12-10, rebased onto the OPM master of that day. The rebase of
 2026-11-27, onto the master with OPM/opm-simulators#7756, dropped the
 DebugFlags commit; that of 2026-11-30 changed no commit. The master of
 2026-12-03 needed opm-simulators' "Give the early-bird type tag the disabled
@@ -18,7 +18,12 @@ tracer model" and that of 2026-12-04 "Default FlashRateVector's copy
 constructor" (see the sections on each below); both went upstream as
 OPM/opm-simulators#7784 and #7785, and the rebase of 2026-12-07 dropped them.
 The move to DUNE 2.11.0 on 2026-12-06 added opm-common's "Compute the
-saturation-pressure damping without a branch" (see "DUNE 2.11.0" below).
+saturation-pressure damping without a branch" (see "DUNE 2.11.0" below). The
+master of 2026-12-09 split `SaturationPressure.hpp` into a trial solver, an
+envelope tracer and a pressure search under `saturationpressure/`, where that
+commit no longer applied - windows-weekly's rebase of the branch heads stopped
+on it on 2026-12-10 - and the rebase of that day moved it to
+`saturationpressure/StationaryTrial.hpp`; no other commit changed.
 
 | repository (`windows` branch of GitPaean/...) | commits |
 |---|---|
@@ -54,6 +59,13 @@ of 2026-12-07, built with DUNE 2.11.0 against MS-MPI (with OpenMP) and Intel
 MPI, gives the same iteration counts, and restart and summary files of SPE1,
 1D_COMP (serially, on 2 ranks, with tuning) and Norne (4x1; 2x2 with Intel
 MPI) identical to those of the 2026-12-04 build (compareECL, tolerances 0 0).
+The `windows` of 2026-12-10, built against MS-MPI with OpenMP (44 min at
+`-Jobs 6`), gives the iteration counts of 2026-12-07 again, and restart and
+summary files of SPE1 and Norne 4x1 identical to that build's. 1D_COMP's
+differ at round-off only (3e-9 in the restart file, one float ulp in the
+summary; serial against 2 ranks differs by 5.7e-9): upstream changed PTFlash,
+the saturation-pressure solver and CompWell in between. The Intel MPI tree was
+not rebuilt that day.
 
 ### VS 2026 and VS 2022 branches (since 2026-11-24)
 
@@ -479,7 +491,8 @@ The harness builds DUNE 2.11.0; `-DuneVersion v2.10.0` still builds 2.10.0.
   the files a patch touched out anew after taking it out: the index still holds
   their CRLF sizes, and git takes a file whose size changed for modified
   without reading it. Tested on LF and CRLF clones, 2.10.0 to 2.11.0 and back.
-- opm-common `opm/material/constraintsolvers/SaturationPressure.hpp`: 2.11 made
+- opm-common `opm/material/constraintsolvers/SaturationPressure.hpp` (since
+  the master of 2026-12-09, `saturationpressure/StationaryTrial.hpp`): 2.11 made
   `DenseVector::infinity_norm()` constexpr. `flow_comp`'s `main()` sets its
   parameters up through `FlowCompProblem<0, true>`, whose
   `readEquilInitialCondition_()` instantiates the saturation-pressure solver
@@ -498,6 +511,12 @@ The harness builds DUNE 2.11.0; `-DuneVersion v2.10.0` still builds 2.10.0.
   then built the Intel MPI tree in that root (52 min): SPE1, 1D_COMP and
   Norne on 2 ranks of 2 threads give the counts of the 2.10.0 Intel MPI
   build and identical restart and summary files (Norne 232 s against 226 s).
+- The master of 2026-12-09 split `SaturationPressure.hpp`; the damping line,
+  unchanged, is now in `StationaryTrial::dampedNewtonStep_()`, which the solver
+  still goes through. The commit no longer applied, so windows-weekly's rebase
+  of the branch heads stopped on it on 2026-12-10 (harness issue #12), and the
+  rebase of that day moved it there. Whether `flow_comp` still needs it was not
+  tried.
 
 ## MPI support — MS-MPI on Windows  (RESOLVED — see "Zoltan for Windows" + "MPI RESULT" below)
 MS-MPI installed; DUNE (all 4) + opm-common build with MPI. opm-grid couples MPI
